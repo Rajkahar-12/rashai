@@ -1,9 +1,10 @@
 'use strict';
 
 const http = require("http");
+const fs = require("fs");
+const path = require("path");
 const mammoth = require("mammoth");
 const { extractText } = require("unpdf");
-const admin = require("firebase-admin");
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -16,6 +17,9 @@ const LEGACY_ORIGIN = "https://rajkahar-12.github.io";
 const ALLOWED_ORIGINS = new Set([
   PRIMARY_ORIGIN,
   LEGACY_ORIGIN,
+  "https://rashai.onrender.com",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
   ...String(process.env.EXTRA_ORIGINS || "")
     .split(",")
     .map(s => s.trim())
@@ -24,7 +28,6 @@ const ALLOWED_ORIGINS = new Set([
 
 const MAX_BODY_SIZE = 8 * 1024 * 1024;
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
-const MAX_AUDIO_SIZE = 5 * 1024 * 1024;
 const RATE_LIMIT = 20;
 const RATE_WINDOW = 60 * 1000;
 
@@ -94,13 +97,6 @@ RashAI TEACHING STYLE
 - Include beginner-friendly examples where they help understanding.
 - Avoid unnecessary statistics and excessive lists that distract from the main concept.
 `.trim();
-
-const STT_MODEL = "whisper-large-v3-turbo";
-
-const STT_LANGUAGES = new Set([
-  "en", "hi", "mr", "gu", "ta", "te", "bn", "ur", "kn", "ml", "pa",
-  "es", "fr", "de", "ar", "zh", "ja", "ko", "pt", "ru"
-]);
 
 const SYSTEM_PROMPT = `
 You are RashAI, an intelligent AI study companion created and developed by Raj Kahar.
@@ -228,7 +224,7 @@ function corsHeaders(origin) {
     "Access-Control-Allow-Origin":
       origin && ALLOWED_ORIGINS.has(origin) ? origin : PRIMARY_ORIGIN,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type",
     "Vary": "Origin"
   };
 }
@@ -241,35 +237,6 @@ function send(res, status, data, headers = {}) {
     ...headers
   });
   res.end(JSON.stringify(data));
-}
-
-function getFirebaseAuth() {
-  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
-  if (!raw) throw new Error("FIREBASE_SERVICE_ACCOUNT is missing.");
-  if (!admin.apps.length) {
-    let serviceAccount;
-    try { serviceAccount = JSON.parse(raw); }
-    catch { throw new Error("FIREBASE_SERVICE_ACCOUNT is invalid JSON."); }
-    admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
-  }
-  return admin.auth();
-}
-
-async function verifyFirebaseToken(req, res) {
-  const authorization = String(req.headers.authorization || "");
-  const match = authorization.match(/^Bearer\s+(.+)$/i);
-  if (!match) {
-    send(res, 401, { error: "Please sign in to use RashAI." });
-    return false;
-  }
-  try {
-    req.firebaseUser = await getFirebaseAuth().verifyIdToken(match[1]);
-    return true;
-  } catch (error) {
-    console.warn("Firebase authentication failed:", error.message);
-    send(res, 401, { error: "Your session has expired. Please sign in again." });
-    return false;
-  }
 }
 
 function getClientIP(req) {
@@ -410,6 +377,18 @@ async function extractAttachment(attachment) {
   return { text: `The attachment "${name}" was uploaded, but its text could not be extracted automatically.`, image: null };
 }
 
+function messageText(msg) {
+  if (!msg) return "";
+  if (typeof msg.content === "string") return msg.content;
+  if (Array.isArray(msg.content)) {
+    return msg.content
+      .filter(part => part && part.type === "text")
+      .map(part => part.text || "")
+      .join("\n");
+  }
+  return "";
+}
+
 function makeMessages(history, attachmentText, image) {
   const messages = [{ role: "system", content: SYSTEM_PROMPT }];
 
@@ -449,6 +428,19 @@ function makeMessages(history, attachmentText, image) {
   return messages;
 }
 
+function getErrorDetails(data) {
+  const error = data?.error || {};
+  const metadata = error.metadata || {};
+  return {
+    status: error.status || null,
+    code: error.code || null,
+    message: String(error.message || "Unknown OpenRouter error").slice(0, 300),
+    errorType: metadata.error_type || "unknown",
+    providerCode: metadata.provider_code || null,
+    raw: metadata.raw ? String(metadata.raw).slice(0, 300) : null
+  };
+}
+
 async function callOpenRouter(messages, model, maxTokens, options = {}) {
   const key = OPENROUTER_API_KEY;
   if (!key) throw new Error("AI_AUTH_ERROR");
@@ -467,7 +459,7 @@ async function callOpenRouter(messages, model, maxTokens, options = {}) {
         headers: {
           Authorization: `Bearer ${key}`,
           "Content-Type": "application/json",
-          "HTTP-Referer": "https://rajkahar.is-a.dev/rashai",
+          "HTTP-Referer": "https://rashai.onrender.com",
           "X-Title": "RashAI"
         },
         body: JSON.stringify({
@@ -603,31 +595,19 @@ async function callGroq(messages, model) {
   };
 }
 
-function getErrorDetails(data) {
-  const error = data?.error || {};
-  const metadata = error.metadata || {};
-  return {
-    status: error.status || null,
-    code: error.code || null,
-    message: String(error.message || "Unknown OpenRouter error").slice(0, 300),
-    errorType: metadata.error_type || "unknown",
-    providerCode: metadata.provider_code || null,
-    raw: metadata.raw ? String(metadata.raw).slice(0, 300) : null
-  };
-}
-
-const FRIENDLY_PROVIDER_ERRORS = {
-  AI_AUTH_ERROR: "authentication failed",
-  AI_RATE_LIMITED: "rate-limited",
-  AI_REQUEST_ERROR: "rejected the request",
-  AI_CONNECTION_FAILED: "could not connect",
-  EMPTY_AI_RESPONSE: "returned an empty response",
-  AI_TEMPORARILY_UNAVAILABLE: "temporarily unavailable",
-  GROQ_NOT_CONFIGURED: "not configured"
+const FRIENDLY_MESSAGES = {
+  AI_AUTH_ERROR: "RashAI could not reach its AI provider. Please try again later.",
+  AI_RATE_LIMITED: "RashAI is receiving too many requests right now. Please try again in a minute.",
+  AI_REQUEST_ERROR: "RashAI could not process that request. Try rephrasing it.",
+  AI_CONNECTION_FAILED: "RashAI could not connect to its AI provider. Please try again.",
+  EMPTY_AI_RESPONSE: "RashAI received an empty response. Please try again.",
+  AI_TEMPORARILY_UNAVAILABLE: "RashAI's AI provider is temporarily unavailable. Please try again shortly.",
+  AI_NOT_CONFIGURED: "RashAI is not configured with an AI provider yet.",
+  INSUFFICIENT_PROVIDERS: "RashAI needs at least one AI provider configured."
 };
 
-function friendlyProviderError(code) {
-  return FRIENDLY_PROVIDER_ERRORS[code] || String(code || "unknown error");
+function friendlyMessage(code) {
+  return FRIENDLY_MESSAGES[code] || "Something went wrong on RashAI. Please try again.";
 }
 
 async function generateIndependentAnswers(messages) {
@@ -649,9 +629,7 @@ async function generateIndependentAnswers(messages) {
     });
   }
 
-  if (providers.length < 2) {
-    throw new Error("INSUFFICIENT_PROVIDERS");
-  }
+  if (!providers.length) throw new Error("AI_NOT_CONFIGURED");
 
   const results = await Promise.allSettled(providers.map(p => p.run()));
 
@@ -663,7 +641,8 @@ async function generateIndependentAnswers(messages) {
       answers.push({
         provider: providers[index].name,
         model: result.value.model,
-        text: result.value.text
+        text: result.value.text,
+        finishReason: result.value.finishReason
       });
     } else {
       failures.push({
@@ -674,442 +653,261 @@ async function generateIndependentAnswers(messages) {
     }
   });
 
-  if (failures.length > 0) {
-    const summary = failures
-      .map(f => `${f.provider} ${friendlyProviderError(f.error)}`)
-      .join("; ");
-    console.warn("Provider failure:", summary);
-    throw new Error("PROVIDER_FAILED");
+  failures.forEach(f => console.warn(`Provider ${f.provider} failed: ${f.error}`));
+
+  if (!answers.length) {
+    throw new Error(failures[0]?.error || "AI_TEMPORARILY_UNAVAILABLE");
   }
 
-  return { answers };
+  return answers;
 }
 
-function buildSynthesisMessages(baseMessages, answers) {
-  const lastUser = [...baseMessages].reverse().find(m => m.role === "user");
-  const question = lastUser ? lastUser.content : "(question not available)";
+async function synthesizeAnswers(messages, answers) {
+  const fallback = answers.slice().sort((a, b) => b.text.length - a.text.length)[0];
 
-  const answerBlock = answers
-    .map((a, i) => `--- ANSWER ${i + 1} (from ${a.provider}, model: ${a.model}) ---\n${a.text}`)
+  if (!OPENROUTER_API_KEY || answers.length < 2) {
+    return { text: fallback.text, finishReason: fallback.finishReason, model: fallback.model };
+  }
+
+  const lastUser = [...messages].reverse().find(m => m.role === "user");
+  const question = messageText(lastUser).slice(0, 12000);
+
+  const combined = answers
+    .map((a, i) => `--- CANDIDATE ANSWER ${i + 1} ---\n${a.text}`)
     .join("\n\n");
 
-  return [
+  const synthesisMessages = [
     { role: "system", content: SYNTHESIS_PROMPT },
     {
       role: "user",
-      content:
-        `USER QUESTION:\n${question}\n\n` +
-        `TWO INDEPENDENT ANSWERS:\n${answerBlock}\n\n` +
-        `Now produce ONE final answer following your synthesis rules.`
+      content: `USER QUESTION:\n${question}\n\n${combined}`
     }
   ];
+
+  const result = await callOpenRouter(
+    synthesisMessages,
+    SYNTHESIS_MODEL,
+    MAX_OUTPUT_TOKENS,
+    { temperature: 0.3 }
+  );
+
+  return { text: result.text, finishReason: result.finishReason, model: result.model };
 }
 
-async function synthesizeAnswers(baseMessages, answers) {
-  if (!OPENROUTER_API_KEY) {
-    throw new Error("AI_AUTH_ERROR");
-  }
+function buildContinueMessages(baseMessages, partialText) {
+  const system = baseMessages.find(m => m.role === "system");
+  const rest = baseMessages.filter(m => m.role !== "system");
 
-  const synthesisMessages = buildSynthesisMessages(baseMessages, answers);
-  const result = await callOpenRouter(synthesisMessages, SYNTHESIS_MODEL, 4096, { temperature: 0.25 });
-  return { ...result, provider: "openrouter" };
-}
+  while (rest.length && rest[rest.length - 1].role === "assistant") rest.pop();
 
-function findOpenFence(text) {
-  let open = null;
-  for (const line of String(text || "").split("\n")) {
-    if (!open) {
-      const m = line.match(/^[ \t]*(`{3,})[^`]*$/) || line.match(/^[ \t]*(~{3,})/);
-      if (m) open = { ch: m[1][0], len: m[1].length };
-    } else {
-      const m = line.match(/^[ \t]*(`{3,}|~{3,})[ \t]*$/);
-      if (m && m[1][0] === open.ch && m[1].length >= open.len) open = null;
-    }
-  }
-  return open;
-}
-
-function mergeContinuation(base, extra) {
-  let add = String(extra || "").replace(/^\uFEFF/, "");
-  if (!add.trim()) return base;
-
-  if (findOpenFence(base)) {
-    const lead = add.match(/^(?:[ \t]*\r?\n)*/)[0];
-    const rest = add.slice(lead.length);
-    const nl = rest.indexOf("\n");
-    const first = nl === -1 ? rest : rest.slice(0, nl);
-    const opening = first.match(/^[ \t]*(?:`{3,}|~{3,})(.*)$/);
-    if (opening && opening[1].trim() !== "" && !opening[1].includes("`")) {
-      add = nl === -1 ? "" : rest.slice(nl + 1);
-    }
-  }
-
-  const max = Math.min(600, base.length, add.length);
-  for (let k = max; k >= 16; k--) {
-    if (base.endsWith(add.slice(0, k))) { add = add.slice(k); break; }
-  }
-
-  return base + add;
-}
-
-function withContinuePrompt(baseMessages, partialText) {
-  const shown = partialText.length > MAX_CONTEXT_PARTIAL_CHARS
-    ? partialText.slice(-MAX_CONTEXT_PARTIAL_CHARS)
-    : partialText;
+  const tail = rest.slice(-6);
 
   return [
-    ...baseMessages,
-    { role: "assistant", content: shown },
+    ...(system ? [system] : []),
+    ...tail,
+    { role: "assistant", content: partialText.slice(-MAX_CONTEXT_PARTIAL_CHARS) },
     { role: "user", content: CONTINUE_PROMPT }
   ];
 }
 
-async function generateComplete(baseMessages, startText) {
-  const startedAt = Date.now();
-  let text = startText || "";
-  let continuing = Boolean(startText);
-  let continuations = 0;
-  let finishReason = "stop";
-  let model = "multi-model";
-  let provider = "openrouter+groq";
+async function extendAnswer(baseMessages, text, finishReason, deadline, model) {
+  let current = text;
+  let finish = finishReason;
+  let usedModel = model;
+  let count = 0;
 
-  while (true) {
-    const callMessages = continuing ? withContinuePrompt(baseMessages, text) : baseMessages;
-
-    let result;
-
-    if (!continuing) {
-      const { answers } = await generateIndependentAnswers(callMessages);
-      const synth = await synthesizeAnswers(callMessages, answers);
-      result = {
-        text: synth.text,
-        model: synth.model,
-        provider: synth.provider,
-        finishReason: synth.finishReason
-      };
-    } else {
-      if (!OPENROUTER_API_KEY) {
-        throw new Error("AI_AUTH_ERROR");
-      }
-      const r = await callOpenRouter(callMessages, SYNTHESIS_MODEL, MAX_OUTPUT_TOKENS);
-      result = { ...r, provider: "openrouter" };
+  while (finish === "length" && count < MAX_CONTINUATIONS && Date.now() < deadline) {
+    count++;
+    try {
+      const contMessages = buildContinueMessages(baseMessages, current);
+      const result = await callOpenRouter(contMessages, usedModel || SYNTHESIS_MODEL, MAX_OUTPUT_TOKENS, { temperature: 0.3 });
+      if (!result.text) break;
+      current += result.text;
+      finish = result.finishReason;
+      usedModel = result.model || usedModel;
+    } catch (error) {
+      console.warn("Continuation failed:", error.message);
+      break;
     }
-
-    finishReason = result.finishReason;
-    model = result.model;
-    provider = result.provider;
-
-    let stalled = false;
-
-    if (continuing) {
-      const merged = mergeContinuation(text, result.text);
-      stalled = merged.length === text.length;
-      text = merged;
-      continuations++;
-    } else {
-      text = result.text;
-    }
-
-    const hitLimit = finishReason === "length";
-    const dangling = Boolean(findOpenFence(text));
-
-    if (!hitLimit && (!dangling || continuing)) return finish(true);
-
-    const outOfRoom = stalled || continuations >= MAX_CONTINUATIONS ||
-      Date.now() - startedAt > GEN_TIME_BUDGET_MS;
-
-    if (outOfRoom) return finish(!hitLimit);
-
-    continuing = true;
   }
 
-  function finish(complete) {
-    let out = text;
-    if (complete) {
-      out = out.trim();
-      const open = findOpenFence(out);
-      if (open) out += "\n" + open.ch.repeat(Math.max(3, open.len));
-    } else {
-      out = out.replace(/^\s+/, "");
-    }
+  return { text: current, incomplete: finish === "length", model: usedModel };
+}
 
-    const note = complete
-      ? ""
-      : "⚠️ This answer was cut off. Press \"Continue generating\" to carry on.";
+async function generateAnswer({ messages, isContinue, deadline }) {
+  if (isContinue) {
+    const lastAssistant = [...messages].reverse().find(m => m.role === "assistant");
+    const partial = messageText(lastAssistant);
+    if (!partial.trim()) throw new Error("AI_REQUEST_ERROR");
 
-    return {
-      text: out,
-      model,
-      complete,
-      finishReason,
-      continuations,
-      provider,
-      note
-    };
+    const contMessages = buildContinueMessages(messages, partial);
+    const result = await callOpenRouter(contMessages, SYNTHESIS_MODEL, MAX_OUTPUT_TOKENS, { temperature: 0.3 });
+
+    return await extendAnswer(messages, partial + result.text, result.finishReason, deadline, SYNTHESIS_MODEL);
   }
+
+  const answers = await generateIndependentAnswers(messages);
+
+  if (answers.length === 1) {
+    const only = answers[0];
+    return await extendAnswer(messages, only.text, only.finishReason, deadline, only.model);
+  }
+
+  let synthesized;
+  try {
+    synthesized = await synthesizeAnswers(messages, answers);
+  } catch (error) {
+    console.warn("Synthesis failed, falling back to the longest answer:", error.message);
+    const longest = answers.slice().sort((a, b) => b.text.length - a.text.length)[0];
+    return await extendAnswer(messages, longest.text, longest.finishReason, deadline, longest.model);
+  }
+
+  return await extendAnswer(messages, synthesized.text, synthesized.finishReason, deadline, synthesized.model);
 }
 
 async function handleChat(req, res) {
-  const limit = checkRateLimit("chat:" + req.firebaseUser.uid + ":" + getClientIP(req));
+  const ip = getClientIP(req);
+  const limit = checkRateLimit(ip);
+
   if (!limit.allowed) {
-    return send(res, 429, { error: `Too many requests. Try again in ${limit.retryAfter} seconds.` }, { "Retry-After": String(limit.retryAfter) });
-  }
-
-  if (!OPENROUTER_API_KEY || !GROQ_API_KEY) {
-    console.error("Missing AI provider API keys.");
-    return send(res, 500, {
-      error: "RashAI is temporarily unavailable. Please try again later."
+    send(res, 429, { error: "Too many requests. Please wait a moment and try again." }, {
+      "Retry-After": String(limit.retryAfter)
     });
+    return;
   }
 
+  let raw;
   try {
-    const rawBody = await readBody(req);
-    let body;
-    try { body = JSON.parse(rawBody); }
-    catch { return send(res, 400, { error: "Invalid JSON request." }); }
-
-    const history = body.messages;
-
-    if (!Array.isArray(history) || history.length === 0) {
-      return send(res, 400, { error: "Please enter a message first." });
-    }
-    if (history.length > 40) {
-      return send(res, 400, { error: "This conversation is too long. Start a new chat." });
-    }
-
-    const wantsContinue = body.continue === true;
-    const latest = history[history.length - 1];
-
-    if (!latest || latest.role !== (wantsContinue ? "assistant" : "user") ||
-        typeof latest.content !== "string" || !latest.content.trim()) {
-      return send(res, 400, {
-        error: wantsContinue ? "There is no unfinished answer to continue." : "Your latest message is missing or invalid."
-      });
-    }
-
-    let modelHistory = history;
-    let startText = "";
-
-    if (wantsContinue) {
-      modelHistory = history.slice(0, -1);
-      const before = modelHistory[modelHistory.length - 1];
-      if (!before || before.role !== "user") {
-        return send(res, 400, { error: "There is no unfinished answer to continue." });
-      }
-      startText = latest.content;
-    }
-
-    let attachmentText = "";
-    let image = null;
-
-    if (body.attachment) {
-      const extracted = await extractAttachment(body.attachment);
-      attachmentText = extracted.text;
-      image = extracted.image;
-    }
-
-    const messages = makeMessages(modelHistory, attachmentText, image);
-    const result = await generateComplete(messages, startText);
-
-    return send(res, 200, {
-      text: result.text,
-      model: result.model,
-      complete: result.complete,
-      finishReason: result.finishReason,
-      continuations: result.continuations,
-      note: result.note,
-      provider: result.provider
-    });
-
+    raw = await readBody(req);
   } catch (error) {
-    console.error("Chat request failed:", error.message);
-
-    if (error.message === "PROVIDER_FAILED") {
-      return send(res, 503, {
-        error: "RashAI could not complete that answer right now. Please try again in a moment."
-      });
-    }
-
-    const known = {
-      REQUEST_TOO_LARGE: [413, "Request too large. Please use a smaller file."],
-      FILE_TOO_LARGE: [413, "Files must be 5 MB or smaller."],
-      INVALID_ATTACHMENT: [400, "The attachment is invalid. Please upload it again."],
-      AI_RATE_LIMITED: [503, "All available free AI capacity may be busy or rate-limited. Wait a little and try again."],
-      AI_AUTH_ERROR: [502, "An AI provider rejected the API key. Check the environment variables in Render."],
-      AI_REQUEST_ERROR: [502, "The AI service rejected this request. Try a shorter message."],
-      AI_CONNECTION_FAILED: [503, "Could not connect to the AI service. Please try again."],
-      EMPTY_AI_RESPONSE: [503, "The AI service returned an empty answer. Please try again."],
-      INSUFFICIENT_PROVIDERS: [503, "RashAI is temporarily unavailable. Please try again later."],
-      ALL_PROVIDERS_FAILED: [503, "All AI providers failed. Please try again later."]
-    };
-
-    if (known[error.message]) {
-      const [status, message] = known[error.message];
-      return send(res, status, { error: message });
-    }
-
-    if (error.name === "TimeoutError" || error.name === "AbortError") {
-      return send(res, 504, { error: "The AI service took too long to respond. Please try again." });
-    }
-
-    return send(res, 503, { error: "The AI service is temporarily unavailable. Please try again." });
-  }
-}
-
-function audioExtension(mimeType) {
-  const m = String(mimeType || "").toLowerCase();
-  if (m.includes("mp4") || m.includes("m4a")) return "mp4";
-  if (m.includes("ogg")) return "ogg";
-  if (m.includes("wav")) return "wav";
-  if (m.includes("mpeg") || m.includes("mp3")) return "mp3";
-  return "webm";
-}
-
-function normalizeAudioType(rawMime, fallback = "audio/webm") {
-  const input = String(rawMime || fallback).toLowerCase().trim();
-  const base = input.split(";")[0].trim() || fallback;
-  return { mime: base, ext: audioExtension(base) };
-}
-
-async function handleTranscribe(req, res) {
-  if (!GROQ_API_KEY) {
-    console.error("GROQ_API_KEY is missing.");
-    return send(res, 500, { error: "Voice service is not configured. Add GROQ_API_KEY in Render." });
-  }
-
-  const limit = checkRateLimit("stt:" + req.firebaseUser.uid + ":" + getClientIP(req));
-  if (!limit.allowed) {
-    return send(res, 429, { error: `Too many requests. Try again in ${limit.retryAfter} seconds.` }, { "Retry-After": String(limit.retryAfter) });
-  }
-
-  try {
-    const body = JSON.parse((await readBody(req)) || "{}");
-
-    if (typeof body.audio !== "string" || !body.audio) {
-      return send(res, 400, { error: "No audio was received." });
-    }
-
-    const base64 = body.audio.replace(/^data:[^,]*,/, "");
-    const audioBuffer = Buffer.from(base64, "base64");
-
-    if (!audioBuffer.length) {
-      return send(res, 400, { error: "Audio is empty. Please record a message and try again." });
-    }
-    if (audioBuffer.length > MAX_AUDIO_SIZE) {
-      return send(res, 413, { error: "Audio is too large. Please record a shorter message (max 5 MB)." });
-    }
-
-    const language = body.language && body.language !== "auto" ? String(body.language) : "";
-    if (language && !STT_LANGUAGES.has(language)) {
-      return send(res, 400, { error: "Unsupported language selection." });
-    }
-
-    const { mime, ext } = normalizeAudioType(body.mimeType, "audio/webm");
-    const form = new FormData();
-    form.append("file", new Blob([audioBuffer], { type: mime }), `rashai-recording.${ext}`);
-    form.append("model", STT_MODEL);
-    form.append("response_format", "json");
-    if (language) form.append("language", language);
-
-    const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${GROQ_API_KEY}` },
-      body: form,
-      signal: AbortSignal.timeout(60000)
-    });
-
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      console.error("Groq transcription failed:", {
-        status: response.status,
-        error: data?.error,
-        mime, ext, bytes: audioBuffer.length
-      });
-      const upstreamMessage = typeof data?.error?.message === "string" ? data.error.message.slice(0, 200) : "";
-      return send(res, response.status === 429 ? 503 : 502, {
-        error: response.status === 429
-          ? "Voice transcription is busy. Please try again in a moment."
-          : `Voice transcription failed${upstreamMessage ? ": " + upstreamMessage : "."}`
-      });
-    }
-
-    if (typeof data.text !== "string" || !data.text.trim()) {
-      return send(res, 422, { error: "No speech was detected. Please try recording again." });
-    }
-
-    return send(res, 200, { text: data.text.trim() });
-
-  } catch (error) {
-    console.error("Transcription error:", error.message);
     if (error.message === "REQUEST_TOO_LARGE") {
-      return send(res, 413, { error: "Recording is too large. Please record a shorter message." });
+      send(res, 413, { error: "The request is too large." });
+      return;
     }
-    if (error instanceof SyntaxError) {
-      return send(res, 400, { error: "Invalid transcription request." });
-    }
-    if (error.name === "TimeoutError" || error.name === "AbortError") {
-      return send(res, 504, { error: "Voice transcription timed out. Please try a shorter recording." });
-    }
-    return send(res, 503, { error: "Could not transcribe the recording. Please try again." });
+    send(res, 400, { error: "Could not read the request." });
+    return;
   }
+
+  let payload;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    send(res, 400, { error: "Invalid JSON body." });
+    return;
+  }
+
+  const rawMessages = Array.isArray(payload?.messages) ? payload.messages : [];
+  const history = rawMessages
+    .filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+    .slice(-40)
+    .map(m => ({ role: m.role, content: String(m.content).slice(0, 30000) }));
+
+  if (!history.length) {
+    send(res, 400, { error: "No valid messages were provided." });
+    return;
+  }
+
+  let attachmentText = "";
+  let image = null;
+
+  try {
+    const extracted = await extractAttachment(payload.attachment);
+    attachmentText = extracted.text;
+    image = extracted.image;
+  } catch (error) {
+    if (error.message === "FILE_TOO_LARGE") {
+      send(res, 413, { error: "Attached files must be 5 MB or smaller." });
+      return;
+    }
+    if (error.message === "INVALID_ATTACHMENT") {
+      send(res, 400, { error: "The attachment could not be read." });
+      return;
+    }
+    console.error("Attachment extraction failed:", error);
+  }
+
+  const messages = makeMessages(history, attachmentText, image);
+  const isContinue = payload.continue === true;
+
+  try {
+    const result = await generateAnswer({
+      messages,
+      isContinue,
+      deadline: Date.now() + GEN_TIME_BUDGET_MS
+    });
+
+    send(res, 200, {
+      text: result.text,
+      complete: !result.incomplete,
+      note: result.incomplete ? "The answer reached the length limit." : ""
+    });
+  } catch (error) {
+    console.error("Generation failed:", error.message);
+    send(res, 502, { error: friendlyMessage(error.message) });
+  }
+}
+
+const STATIC_ROUTES = new Map([
+  ["/", ["index.html", "text/html; charset=utf-8"]],
+  ["/index.html", ["index.html", "text/html; charset=utf-8"]],
+  ["/privacy.html", ["privacy.html", "text/html; charset=utf-8"]],
+  ["/logo.png", ["logo.png", "image/png"]]
+]);
+
+function serveStatic(res, pathname) {
+  const entry = STATIC_ROUTES.get(pathname);
+  if (!entry) return false;
+
+  const [file, type] = entry;
+  fs.readFile(path.join(__dirname, file), (error, data) => {
+    if (error) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not found");
+      return;
+    }
+    res.writeHead(200, {
+      "Content-Type": type,
+      "Cache-Control": file.endsWith(".html") ? "no-cache" : "public, max-age=86400",
+      ...corsHeaders(res.requestOrigin)
+    });
+    res.end(data);
+  });
+  return true;
 }
 
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin;
+  req.requestOrigin = origin;
   res.requestOrigin = origin;
 
   if (req.method === "OPTIONS") {
     res.writeHead(204, corsHeaders(origin));
-    return res.end();
+    res.end();
+    return;
   }
 
-  if (origin && !ALLOWED_ORIGINS.has(origin)) {
-    return send(res, 403, { error: "Origin not allowed." });
+  let pathname = "/";
+  try {
+    pathname = new URL(req.url, "http://localhost").pathname;
+  } catch {
+    pathname = "/";
   }
 
-  if (req.method === "GET" && req.url === "/") {
-    res.writeHead(302, { Location: PRIMARY_ORIGIN + "/rashai/" });
-    return res.end();
+  if (req.method === "GET" && pathname === "/health") {
+    send(res, 200, { ok: true, uptime: Math.round(process.uptime()) });
+    return;
   }
 
-  if (req.method === "GET" && req.url === "/health") {
-    const bothConfigured = Boolean(OPENROUTER_API_KEY && GROQ_API_KEY);
-    return send(res, 200, {
-      status: "ok",
-      uptime: Math.round(process.uptime()),
-      stt: Boolean(GROQ_API_KEY),
-      chat: bothConfigured,
-      firebase: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT),
-      providers: {
-        openrouter: Boolean(OPENROUTER_API_KEY),
-        groq: Boolean(GROQ_API_KEY)
-      },
-      architecture: "openrouter+groq → openrouter-synthesis",
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
-      maxContinuations: MAX_CONTINUATIONS,
-      models: {
-        openrouter: OPENROUTER_MODEL_1,
-        groq: GROQ_CHAT_MODEL,
-        synthesis: SYNTHESIS_MODEL
-      }
-    });
+  if (req.method === "POST" && pathname === "/api/chat") {
+    await handleChat(req, res);
+    return;
   }
 
-  if (req.method === "POST" && (req.url === "/api/transcribe" || req.url === "/api/chat")) {
-    const authenticated = await verifyFirebaseToken(req, res);
-    if (!authenticated) return;
-    if (req.url === "/api/transcribe") return handleTranscribe(req, res);
-    return handleChat(req, res);
-  }
+  if (req.method === "GET" && serveStatic(res, pathname)) return;
 
-  return send(res, 404, { error: "Not found." });
+  send(res, 404, { error: "Not found." });
 });
 
-server.listen(PORT, "0.0.0.0", () => {
-  console.log(`RashAI backend listening on port ${PORT}`);
-  console.log(`Primary origin: ${PRIMARY_ORIGIN}`);
-  console.log(`Allowed origins: ${[...ALLOWED_ORIGINS].join(", ")}`);
-  console.log(`Providers: OpenRouter=${Boolean(OPENROUTER_API_KEY)} Groq=${Boolean(GROQ_API_KEY)}`);
-  console.log(`Architecture: OpenRouter + Groq → OpenRouter synthesis`);
+server.listen(PORT, () => {
+  console.log(`RashAI server listening on port ${PORT}`);
 });
