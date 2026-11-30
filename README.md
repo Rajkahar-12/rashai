@@ -10,8 +10,8 @@ RashAI is a personal AI chatbot project built to provide helpful answers, explai
 - 📝 Markdown-formatted answers
 - 💻 Programming help for beginners
 - 📱 Simple, responsive chat interface
-- 🌙 Dark mode
 - 💾 Chat history saved in the browser
+- 🔒 No accounts, no sign-in, no tracking
 
 ## 🛠️ Technologies Used
 
@@ -20,6 +20,7 @@ RashAI is a personal AI chatbot project built to provide helpful answers, explai
 - JavaScript
 - Node.js
 - OpenRouter API
+- Groq API
 - Render for deployment
 
 ## 🚀 Project Goals
@@ -28,9 +29,10 @@ RashAI is a learning project focused on building and improving a real AI-powered
 
 ## 🔐 Security
 
-The OpenRouter API key should be stored as an environment variable on the server:
+API keys must be stored as environment variables on the server:
 
-`OPENROUTER_API_KEY`
+- `OPENROUTER_API_KEY`
+- `GROQ_API_KEY`
 
 Never put API keys or other secrets in frontend code or commit them to GitHub.
 
@@ -38,9 +40,9 @@ Never put API keys or other secrets in frontend code or commit them to GitHub.
 
 1. Install Node.js.
 2. Clone this repository.
-3. Install the project's dependencies.
-4. Set `OPENROUTER_API_KEY` in your local environment.
-5. Start the server using the command specified in `package.json`.
+3. Run `npm install`.
+4. Set `OPENROUTER_API_KEY` (and optionally `GROQ_API_KEY`) in your local environment.
+5. Run `npm start` and open `http://localhost:3000`.
 
 ## 👨‍💻 Developer
 
