@@ -768,7 +768,7 @@ async function extractAttachment(attachment) {
      text: `The user attached an image named "${name}".`,
       image: {
         mime: type,
-        dataUrl: \`data:\${type};base64,\${buffer.toString("base64")}\`
+        dataUrl: `data:${type};base64,${buffer.toString("base64")}`
       }
     };
   }
