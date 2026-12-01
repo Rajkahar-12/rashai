@@ -1,4 +1,3 @@
-
 'use strict';
 
 const http = require("http");
@@ -518,7 +517,6 @@ DEFAULT FORMATTING:
 - Do not create tables just to make an answer look organised.
 - Always use correctly tagged fenced code blocks for programming code.
 - Preserve code indentation and line breaks.
-
 Avoid:
 - Huge unbroken paragraphs.
 - Excessive emojis.
@@ -765,7 +763,7 @@ async function extractAttachment(attachment) {
     }
 
     return {
-     text: `The user attached an image named "${name}".`,
+      text: `The user attached an image named "${name}".`,
       image: {
         mime: type,
         dataUrl: `data:${type};base64,${buffer.toString("base64")}`
@@ -797,7 +795,7 @@ async function extractAttachment(attachment) {
 
       if (!result.text || !result.text.trim()) {
         return {
-          text: \`[The PDF "\${name}" was uploaded, but no selectable text was found.]\`,
+          text: `[The PDF "${name}" was uploaded, but no selectable text was found.]`,
           image: null
         };
       }
@@ -810,7 +808,7 @@ async function extractAttachment(attachment) {
       console.error("PDF extraction failed:", error.message);
 
       return {
-        text: \`[The PDF "\${name}" was uploaded, but its text could not be extracted.]\`,
+        text: `[The PDF "${name}" was uploaded, but its text could not be extracted.]`,
         image: null
       };
     }
@@ -845,7 +843,7 @@ async function extractAttachment(attachment) {
   }
 
   return {
-    text: \`The attachment "\${name}" was uploaded, but its text could not be extracted automatically.\`,
+    text: `The attachment "${name}" was uploaded, but its text could not be extracted automatically.`,
     image: null
   };
 }
@@ -906,11 +904,11 @@ function makeMessages(history, attachmentText, image) {
   if (attachmentText) {
     if (lastUserIndex >= 0) {
       messages[lastUserIndex].content +=
-        \`\\n\\n[Attached file content]\\n\${attachmentText}\`;
+        `\n\n[Attached file content]\n${attachmentText}`;
     } else {
       messages.push({
         role: "user",
-        content: \`Please review this attachment:\\n\${attachmentText}\`
+        content: `Please review this attachment:\n${attachmentText}`
       });
     }
   }
@@ -1013,7 +1011,7 @@ async function callOpenRouter(
         {
           method: "POST",
           headers: {
-            Authorization: \`Bearer \${OPENROUTER_API_KEY}\`,
+            Authorization: `Bearer ${OPENROUTER_API_KEY}`,
             "Content-Type": "application/json",
             "HTTP-Referer": PRIMARY_ORIGIN,
             "X-Title": "RashAI"
@@ -1089,7 +1087,7 @@ async function callOpenRouter(
     }
 
     if (response.status === 400) {
-      const text = \`\${details.message} \${details.raw || ""}\`;
+      const text = `${details.message} ${details.raw || ""}`;
 
       if (
         shrinks < 2 &&
@@ -1170,7 +1168,7 @@ async function callGroq(messages, model) {
       {
         method: "POST",
         headers: {
-          Authorization: \`Bearer \${GROQ_API_KEY}\`,
+          Authorization: `Bearer ${GROQ_API_KEY}`,
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
@@ -1250,7 +1248,7 @@ async function callPrimaryWithFallback(messages) {
     );
 
     console.log(
-      \`AI provider used: OpenRouter image request (\${result.model})\`
+      `AI provider used: OpenRouter image request (${result.model})`
     );
 
     return {
@@ -1268,7 +1266,7 @@ async function callPrimaryWithFallback(messages) {
         GROQ_CHAT_MODEL
       );
 
-      console.log(\`AI provider used: Groq (\${result.model})\`);
+      console.log(`AI provider used: Groq (${result.model})`);
 
       return {
         ...result,
@@ -1278,7 +1276,7 @@ async function callPrimaryWithFallback(messages) {
       groqError = error;
 
       console.warn(
-        \`Groq failed. Trying OpenRouter fallback: \${error.message}\`
+        `Groq failed. Trying OpenRouter fallback: ${error.message}`
       );
     }
   }
@@ -1292,7 +1290,7 @@ async function callPrimaryWithFallback(messages) {
     );
 
     console.log(
-      \`AI provider used: OpenRouter fallback (\${result.model})\`
+      `AI provider used: OpenRouter fallback (${result.model})`
     );
 
     return {
@@ -1498,7 +1496,7 @@ function safeFilename(value) {
     .replace(/\s+/g, "-")
     .slice(0, 70);
 
-  return \`\${name || "RashAI-Study-Notes"}.pdf\`;
+  return `${name || "RashAI-Study-Notes"}.pdf`;
 }
 
 /* =====================================================
@@ -1666,7 +1664,7 @@ function createStudyPdf(title, markdown) {
         const value = plain(text);
         if (!value) return;
 
-        const prefix = number === null ? "•" : \`\${number}.\`;
+        const prefix = number === null ? "•" : `${number}.`;
         const prefixWidth = 19;
         const size = 9.7;
 
@@ -1951,7 +1949,7 @@ function createStudyPdf(title, markdown) {
         .fontSize(8)
         .fillColor(C.muted)
         .text(
-          \`Prepared for learning  •  \${new Date().toLocaleDateString("en-IN")}\`,
+          `Prepared for learning  •  ${new Date().toLocaleDateString("en-IN")}`,
           left + 18,
           panelY + panelHeight - 22,
           { width: width - 36 }
@@ -2159,7 +2157,7 @@ function createStudyPdf(title, markdown) {
           .fontSize(8)
           .fillColor(C.burgundy)
           .text(
-            \`Page \${pageIndex + 1} of \${pageRange.count}\`,
+            `Page ${pageIndex + 1} of ${pageRange.count}`,
             left + width / 2,
             doc.page.height - 37,
             {
@@ -2183,7 +2181,7 @@ function createStudyPdf(title, markdown) {
 ===================================================== */
 
 async function handlePdf(req, res) {
-  const limit = checkRateLimit(\`pdf:\${getClientIP(req)}\`);
+  const limit = checkRateLimit(`pdf:${getClientIP(req)}`);
 
   if (!limit.allowed) {
     send(
@@ -2272,7 +2270,7 @@ async function handlePdf(req, res) {
 ===================================================== */
 
 async function handleChat(req, res) {
-  const limit = checkRateLimit(\`chat:\${getClientIP(req)}\`);
+  const limit = checkRateLimit(`chat:${getClientIP(req)}`);
 
   if (!limit.allowed) {
     send(
@@ -2550,14 +2548,14 @@ const server = http.createServer(async (req, res) => {
 ===================================================== */
 
 server.listen(PORT, () => {
-  console.log(\`RashAI server listening on port \${PORT}\`);
+  console.log(`RashAI server listening on port ${PORT}`);
 
   console.log("AI provider priority:");
   console.log(
-    \`1. Groq: \${GROQ_API_KEY ? "Configured" : "Not configured"}\`
+    `1. Groq: ${GROQ_API_KEY ? "Configured" : "Not configured"}`
   );
   console.log(
-    \`2. OpenRouter fallback: \${OPENROUTER_API_KEY ? "Configured" : "Not configured"}\`
+    `2. OpenRouter fallback: ${OPENROUTER_API_KEY ? "Configured" : "Not configured"}`
   );
 
   console.log("PDF generation: Enabled");
