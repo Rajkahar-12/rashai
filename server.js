@@ -7,6 +7,10 @@ const mammoth = require("mammoth");
 const PDFDocument = require("pdfkit");
 const { extractText } = require("unpdf");
 
+/* =====================================================
+   CONFIGURATION
+===================================================== */
+
 const PORT = Number(process.env.PORT) || 3000;
 
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
@@ -26,7 +30,7 @@ const ALLOWED_ORIGINS = new Set([
   "http://127.0.0.1:3001",
   ...String(process.env.EXTRA_ORIGINS || "")
     .split(",")
-    .map(s => s.trim())
+    .map(value => value.trim())
     .filter(Boolean)
 ]);
 
@@ -44,11 +48,11 @@ const GROQ_CHAT_MODEL =
   process.env.GROQ_CHAT_MODEL || "openai/gpt-oss-20b";
 
 function readIntEnv(name, fallback, min, max) {
-  const n = Number.parseInt(process.env[name], 10);
+  const value = Number.parseInt(process.env[name], 10);
 
-  if (!Number.isFinite(n)) return fallback;
+  if (!Number.isFinite(value)) return fallback;
 
-  return Math.min(max, Math.max(min, n));
+  return Math.min(max, Math.max(min, value));
 }
 
 const MAX_OUTPUT_TOKENS = readIntEnv(
@@ -65,15 +69,20 @@ const MAX_CONTINUATIONS = readIntEnv(
   5
 );
 
-const GEN_TIME_BUDGET_MS = 120 * 1000;
+const GEN_TIME_BUDGET_MS = 120000;
 const MAX_CONTEXT_PARTIAL_CHARS = 30000;
 
 const CONTINUE_PROMPT =
   "Your previous reply was cut off because it reached the output limit. " +
   "Continue EXACTLY from the last character you wrote. " +
-  "Do not repeat or summarise anything already written, do not add an introduction, and do not restart the file. " +
-  "If you stopped in the middle of a code block, carry on with the code itself and do not open a new code block. " +
-  "When everything is finished, close any open code block and stop.";
+  "Do not repeat or summarise anything already written. " +
+  "Do not add an introduction or restart the answer. " +
+  "If you stopped inside a code block, continue that code block. " +
+  "Finish the answer naturally.";
+
+/* =====================================================
+   RASHAI TEACHING PROMPT
+===================================================== */
 
 const SYSTEM_PROMPT = `
 You are RashAI, a personal AI teacher and study companion created by Raj Kahar.
@@ -101,7 +110,6 @@ IDENTITY
 - Give useful points, not vague explanations.
 
 2. THE TEACHER METHOD
-When a student asks to learn or understand a topic, follow this teaching approach naturally:
 
 STEP 1 — UNDERSTAND
 Identify what the student is asking and what they may already know.
@@ -238,16 +246,13 @@ Support:
 - Question-and-answer sets.
 
 Keep notes organised, accurate and easy to revise.
-
 Highlight important definitions, keywords and points without overusing decoration.
 
 9. STUDY SUPPORT
 Help students create realistic study schedules, revision plans, learning roadmaps and practice exercises.
 
 Break large goals into manageable tasks.
-
 Ask about missing information only when necessary.
-
 Do not create unrealistic study schedules or promise guaranteed academic results.
 
 10. MATHEMATICS
@@ -274,9 +279,7 @@ You can help students:
 - Identify important topics.
 
 Never pretend to have read unavailable content.
-
 Mention missing, unreadable or unsupported information honestly.
-
 Clearly distinguish information from the uploaded material from additional general knowledge.
 
 12. FORMATTING
@@ -292,11 +295,8 @@ Avoid:
 
 13. HONESTY
 Never invent facts, statistics, sources or references.
-
 Never claim to have searched the web or read a file unless you actually have.
-
 If uncertain, explain the uncertainty.
-
 Correct misunderstandings politely.
 
 14. STUDENT-FIRST RULES
@@ -316,11 +316,11 @@ CORE PRINCIPLE:
 Do not just give students answers. Help them understand, remember, practise and apply what they learn.
 `.trim();
 
-const requests = new Map();
+/* =====================================================
+   REQUEST AND RATE-LIMIT HELPERS
+===================================================== */
 
-/* -------------------------------------------------------
-   HTTP HELPERS
-------------------------------------------------------- */
+const requests = new Map();
 
 function corsHeaders(origin) {
   return {
@@ -374,7 +374,7 @@ function getClientIP(req) {
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let body = "";
+    const chunks = [];
     let size = 0;
     let finished = false;
 
@@ -390,15 +390,20 @@ function readBody(req) {
         return;
       }
 
-      body += chunk.toString("utf8");
+      chunks.push(chunk);
     });
 
     req.on("end", () => {
-      if (!finished) resolve(body);
+      if (!finished) {
+        resolve(Buffer.concat(chunks).toString("utf8"));
+      }
     });
 
     req.on("error", error => {
-      if (!finished) reject(error);
+      if (!finished) {
+        finished = true;
+        reject(error);
+      }
     });
   });
 }
@@ -447,9 +452,30 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-/* -------------------------------------------------------
+/* =====================================================
    FILE EXTRACTION
-------------------------------------------------------- */
+===================================================== */
+
+const ALLOWED_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif"
+]);
+
+function decodeBase64(value) {
+  const clean = value.replace(/\s/g, "");
+
+  if (
+    !clean ||
+    !/^[A-Za-z0-9+/]*={0,2}$/.test(clean) ||
+    clean.length % 4 === 1
+  ) {
+    throw new Error("INVALID_ATTACHMENT");
+  }
+
+  return Buffer.from(clean, "base64");
+}
 
 async function extractAttachment(attachment) {
   if (!attachment || typeof attachment !== "object") {
@@ -460,7 +486,7 @@ async function extractAttachment(attachment) {
     attachment.name || "attachment"
   ).slice(0, 200);
 
-  const type = String(
+  let type = String(
     attachment.type || ""
   ).toLowerCase();
 
@@ -477,43 +503,37 @@ async function extractAttachment(attachment) {
       : "";
 
   let buffer = null;
-  let image = null;
-  let mime = type;
 
   if (dataUrl.startsWith("data:")) {
     const match = dataUrl.match(
-      /^data:([^;,]+)?;base64,([\s\S]+)$/
+      /^data:([^;,]+);base64,([\s\S]+)$/
     );
 
     if (!match) {
       throw new Error("INVALID_ATTACHMENT");
     }
 
-    mime = String(match[1] || type || "").toLowerCase();
-    buffer = Buffer.from(match[2], "base64");
+    type = match[1].toLowerCase();
+    buffer = decodeBase64(match[2]);
   } else if (base64) {
-    const cleanBase64 = base64.replace(/\s/g, "");
-    buffer = Buffer.from(cleanBase64, "base64");
+    buffer = decodeBase64(base64);
   }
 
   if (buffer && buffer.length > MAX_FILE_SIZE) {
     throw new Error("FILE_TOO_LARGE");
   }
 
-  if (
-    buffer &&
-    mime.startsWith("image/")
-  ) {
-    image = {
-      mime,
-      dataUrl: `data:${mime};base64,${buffer.toString("base64")}`
-    };
-  }
+  if (buffer && type.startsWith("image/")) {
+    if (!ALLOWED_IMAGE_TYPES.has(type)) {
+      throw new Error("INVALID_ATTACHMENT");
+    }
 
-  if (image) {
     return {
       text: `The user attached an image named "${name}".`,
-      image
+      image: {
+        mime: type,
+        dataUrl: `data:${type};base64,${buffer.toString("base64")}`
+      }
     };
   }
 
@@ -534,12 +554,12 @@ async function extractAttachment(attachment) {
     type.includes("pdf")
   ) {
     try {
-      const { text } = await extractText(
+      const result = await extractText(
         new Uint8Array(buffer),
         { mergePages: true }
       );
 
-      if (!text || !text.trim()) {
+      if (!result.text || !result.text.trim()) {
         return {
           text: `[The PDF "${name}" was uploaded, but no selectable text was found.]`,
           image: null
@@ -547,14 +567,11 @@ async function extractAttachment(attachment) {
       }
 
       return {
-        text: text.slice(0, 100000),
+        text: result.text.slice(0, 100000),
         image: null
       };
     } catch (error) {
-      console.error(
-        "PDF extraction failed:",
-        error?.message || error
-      );
+      console.error("PDF extraction failed:", error.message);
 
       return {
         text: `[The PDF "${name}" was uploaded, but its text could not be extracted.]`,
@@ -597,19 +614,19 @@ async function extractAttachment(attachment) {
   };
 }
 
-/* -------------------------------------------------------
+/* =====================================================
    MESSAGE HELPERS
-------------------------------------------------------- */
+===================================================== */
 
-function messageText(msg) {
-  if (!msg) return "";
+function messageText(message) {
+  if (!message) return "";
 
-  if (typeof msg.content === "string") {
-    return msg.content;
+  if (typeof message.content === "string") {
+    return message.content;
   }
 
-  if (Array.isArray(msg.content)) {
-    return msg.content
+  if (Array.isArray(message.content)) {
+    return message.content
       .filter(part => part && part.type === "text")
       .map(part => part.text || "")
       .join("\n");
@@ -657,8 +674,7 @@ function makeMessages(history, attachmentText, image) {
     } else {
       messages.push({
         role: "user",
-        content:
-          `Please review this attachment:\n${attachmentText}`
+        content: `Please review this attachment:\n${attachmentText}`
       });
     }
   }
@@ -696,9 +712,16 @@ function makeMessages(history, attachmentText, image) {
   return messages;
 }
 
-/* -------------------------------------------------------
+function containsImage(messages) {
+  return messages.some(message =>
+    Array.isArray(message.content) &&
+    message.content.some(part => part.type === "image_url")
+  );
+}
+
+/* =====================================================
    OPENROUTER
-------------------------------------------------------- */
+===================================================== */
 
 function getErrorDetails(data) {
   const error = data?.error || {};
@@ -710,8 +733,6 @@ function getErrorDetails(data) {
     message: String(
       error.message || "Unknown OpenRouter error"
     ).slice(0, 300),
-    errorType: metadata.error_type || "unknown",
-    providerCode: metadata.provider_code || null,
     raw: metadata.raw
       ? String(metadata.raw).slice(0, 300)
       : null
@@ -724,20 +745,8 @@ function getRetryDelay(response, attempt) {
   if (header) {
     const seconds = Number(header);
 
-    if (
-      Number.isFinite(seconds) &&
-      seconds >= 0
-    ) {
+    if (Number.isFinite(seconds) && seconds >= 0) {
       return Math.min(seconds * 1000, 10000);
-    }
-
-    const date = Date.parse(header);
-
-    if (Number.isFinite(date)) {
-      return Math.min(
-        Math.max(0, date - Date.now()),
-        10000
-      );
     }
   }
 
@@ -783,10 +792,7 @@ async function callOpenRouter(
         }
       );
     } catch (error) {
-      console.error(
-        "OpenRouter connection error:",
-        error.message
-      );
+      console.error("OpenRouter connection error:", error.message);
 
       if (!retried) {
         retried = true;
@@ -826,9 +832,7 @@ async function callOpenRouter(
       return {
         text: answer,
         model: data.model || model || OPENROUTER_MODEL_1,
-        finishReason: hitLimit
-          ? "length"
-          : (finish || "stop"),
+        finishReason: hitLimit ? "length" : (finish || "stop"),
         maxTokensUsed: tokens
       };
     }
@@ -849,19 +853,14 @@ async function callOpenRouter(
     }
 
     if (response.status === 400) {
-      const text =
-        `${details.message} ${details.raw || ""}`;
+      const text = `${details.message} ${details.raw || ""}`;
 
       if (
         shrinks < 2 &&
         tokens > 1024 &&
         /token|max_tokens|output|completion|context/i.test(text)
       ) {
-        tokens = Math.max(
-          1024,
-          Math.floor(tokens / 2)
-        );
-
+        tokens = Math.max(1024, Math.floor(tokens / 2));
         shrinks++;
         continue;
       }
@@ -869,9 +868,9 @@ async function callOpenRouter(
       throw new Error("AI_REQUEST_ERROR");
     }
 
-    const retryable = [
-      429, 502, 503, 504
-    ].includes(response.status);
+    const retryable = [429, 502, 503, 504].includes(
+      response.status
+    );
 
     const message = details.message.toLowerCase();
 
@@ -880,11 +879,7 @@ async function callOpenRouter(
       message.includes("per day") ||
       message.includes("quota");
 
-    if (
-      !retried &&
-      retryable &&
-      !dailyLimit
-    ) {
+    if (!retried && retryable && !dailyLimit) {
       retried = true;
       await sleep(getRetryDelay(response, 0));
       continue;
@@ -904,9 +899,9 @@ async function callOpenRouter(
   );
 }
 
-/* -------------------------------------------------------
+/* =====================================================
    GROQ
-------------------------------------------------------- */
+===================================================== */
 
 async function callGroq(messages, model) {
   if (!GROQ_API_KEY) {
@@ -921,9 +916,7 @@ async function callGroq(messages, model) {
 
       return {
         role: message.role,
-        content:
-          textParts.join("\n") ||
-          "[Image attachment omitted: this text model does not support vision.]"
+        content: textParts.join("\n")
       };
     }
 
@@ -954,11 +947,7 @@ async function callGroq(messages, model) {
       }
     );
   } catch (error) {
-    console.error(
-      "Groq connection error:",
-      error.message
-    );
-
+    console.error("Groq connection error:", error.message);
     throw new Error("AI_CONNECTION_FAILED");
   }
 
@@ -985,17 +974,17 @@ async function callGroq(messages, model) {
   }
 
   const choice = data?.choices?.[0];
-  const text = choice?.message?.content;
+  const answer = choice?.message?.content;
 
   if (
-    typeof text !== "string" ||
-    !text.trim()
+    typeof answer !== "string" ||
+    !answer.trim()
   ) {
     throw new Error("EMPTY_AI_RESPONSE");
   }
 
   return {
-    text,
+    text: answer,
     model: data.model || model || GROQ_CHAT_MODEL,
     finishReason:
       choice?.finish_reason === "length"
@@ -1005,11 +994,35 @@ async function callGroq(messages, model) {
   };
 }
 
-/* -------------------------------------------------------
-   GROQ PRIMARY, OPENROUTER FALLBACK
-------------------------------------------------------- */
+/* =====================================================
+   PROVIDER ROUTING
+===================================================== */
 
 async function callPrimaryWithFallback(messages) {
+  // Image questions must go to OpenRouter.
+  // The configured Groq model is text-only.
+  if (containsImage(messages)) {
+    if (!OPENROUTER_API_KEY) {
+      throw new Error("IMAGE_VISION_UNAVAILABLE");
+    }
+
+    const result = await callOpenRouter(
+      messages,
+      OPENROUTER_MODEL_1,
+      MAX_OUTPUT_TOKENS,
+      { temperature: 0.35 }
+    );
+
+    console.log(
+      `AI provider used: OpenRouter image request (${result.model})`
+    );
+
+    return {
+      ...result,
+      provider: "openrouter"
+    };
+  }
+
   let groqError = null;
 
   if (GROQ_API_KEY) {
@@ -1019,9 +1032,7 @@ async function callPrimaryWithFallback(messages) {
         GROQ_CHAT_MODEL
       );
 
-      console.log(
-        `AI provider used: Groq (${result.model})`
-      );
+      console.log(`AI provider used: Groq (${result.model})`);
 
       return {
         ...result,
@@ -1037,30 +1048,21 @@ async function callPrimaryWithFallback(messages) {
   }
 
   if (OPENROUTER_API_KEY) {
-    try {
-      const result = await callOpenRouter(
-        messages,
-        OPENROUTER_MODEL_1,
-        MAX_OUTPUT_TOKENS,
-        { temperature: 0.35 }
-      );
+    const result = await callOpenRouter(
+      messages,
+      OPENROUTER_MODEL_1,
+      MAX_OUTPUT_TOKENS,
+      { temperature: 0.35 }
+    );
 
-      console.log(
-        `AI provider used: OpenRouter fallback (${result.model})`
-      );
+    console.log(
+      `AI provider used: OpenRouter fallback (${result.model})`
+    );
 
-      return {
-        ...result,
-        provider: "openrouter"
-      };
-    } catch (error) {
-      console.error(
-        "OpenRouter fallback failed:",
-        error.message
-      );
-
-      throw error;
-    }
+    return {
+      ...result,
+      provider: "openrouter"
+    };
   }
 
   if (groqError) {
@@ -1070,48 +1072,47 @@ async function callPrimaryWithFallback(messages) {
   throw new Error("AI_NOT_CONFIGURED");
 }
 
+/* =====================================================
+   ERROR MESSAGES
+===================================================== */
+
 const FRIENDLY_MESSAGES = {
   AI_AUTH_ERROR:
     "RashAI could not authenticate with its AI provider. Please check the API configuration.",
+
   AI_RATE_LIMITED:
     "RashAI is receiving too many requests right now. Please try again in a minute.",
+
   AI_REQUEST_ERROR:
     "RashAI could not process that request. Try rephrasing it.",
+
   AI_CONNECTION_FAILED:
     "RashAI could not connect to its AI provider. Please try again.",
+
   EMPTY_AI_RESPONSE:
     "RashAI received an empty response. Please try again.",
+
   AI_TEMPORARILY_UNAVAILABLE:
     "RashAI's AI providers are temporarily unavailable. Please try again shortly.",
+
   AI_NOT_CONFIGURED:
     "RashAI is not configured with an AI provider yet.",
-  INSUFFICIENT_PROVIDERS:
-    "RashAI needs at least one AI provider configured.",
+
+  IMAGE_VISION_UNAVAILABLE:
+    "Image understanding is unavailable because no vision-capable AI provider is configured.",
+
   PDF_GENERATION_FAILED:
     "RashAI could not generate that PDF. Please try again."
 };
 
 function friendlyMessage(code) {
-  return (
-    FRIENDLY_MESSAGES[code] ||
-    "Something went wrong on RashAI. Please try again."
-  );
+  return FRIENDLY_MESSAGES[code] ||
+    "Something went wrong on RashAI. Please try again.";
 }
 
-async function generateIndependentAnswers(messages) {
-  const result = await callPrimaryWithFallback(messages);
-
-  return [{
-    provider: result.provider,
-    model: result.model,
-    text: result.text,
-    finishReason: result.finishReason
-  }];
-}
-
-/* -------------------------------------------------------
+/* =====================================================
    ANSWER CONTINUATION
-------------------------------------------------------- */
+===================================================== */
 
 function buildContinueMessages(baseMessages, partialText) {
   const system = baseMessages.find(
@@ -1165,13 +1166,8 @@ async function extendAnswer(
     count++;
 
     try {
-      const contMessages = buildContinueMessages(
-        baseMessages,
-        current
-      );
-
       const result = await callPrimaryWithFallback(
-        contMessages
+        buildContinueMessages(baseMessages, current)
       );
 
       if (!result.text) break;
@@ -1180,11 +1176,7 @@ async function extendAnswer(
       finish = result.finishReason;
       usedModel = result.model || usedModel;
     } catch (error) {
-      console.warn(
-        "Continuation failed:",
-        error.message
-      );
-
+      console.warn("Continuation failed:", error.message);
       break;
     }
   }
@@ -1212,16 +1204,11 @@ async function generateAnswer({
       throw new Error("AI_REQUEST_ERROR");
     }
 
-    const contMessages = buildContinueMessages(
-      messages,
-      partial
-    );
-
     const result = await callPrimaryWithFallback(
-      contMessages
+      buildContinueMessages(messages, partial)
     );
 
-    return await extendAnswer(
+    return extendAnswer(
       messages,
       partial + result.text,
       result.finishReason,
@@ -1230,24 +1217,20 @@ async function generateAnswer({
     );
   }
 
-  const answers = await generateIndependentAnswers(
-    messages
-  );
+  const result = await callPrimaryWithFallback(messages);
 
-  const answer = answers[0];
-
-  return await extendAnswer(
+  return extendAnswer(
     messages,
-    answer.text,
-    answer.finishReason,
+    result.text,
+    result.finishReason,
     deadline,
-    answer.model
+    result.model
   );
 }
 
-/* -------------------------------------------------------
-   PDF GENERATION HELPERS
-------------------------------------------------------- */
+/* =====================================================
+   PDF TEXT HELPERS
+===================================================== */
 
 function cleanPdfText(value) {
   return String(value ?? "")
@@ -1282,9 +1265,9 @@ function safeFilename(value) {
   return `${name || "RashAI-Study-Notes"}.pdf`;
 }
 
-/* -------------------------------------------------------
-   PREMIUM STUDY PDF GENERATOR
-------------------------------------------------------- */
+/* =====================================================
+   PDF GENERATOR
+===================================================== */
 
 function createStudyPdf(title, markdown) {
   return new Promise((resolve, reject) => {
@@ -1337,9 +1320,7 @@ function createStudyPdf(title, markdown) {
         border: "#E5DDE0",
         tableAlt: "#FAF7F5",
         codeBg: "#F1F2F5",
-        noteBg: "#F8F0E2",
-        white: "#FFFFFF",
-        green: "#EAF4EE"
+        white: "#FFFFFF"
       };
 
       const left = doc.page.margins.left;
@@ -1385,14 +1366,13 @@ function createStudyPdf(title, markdown) {
 
         const size = options.size || 10;
         const indent = options.indent || 0;
-        const availableWidth = width - indent;
         const gap = options.lineGap ?? 3;
 
         doc.font(options.font || "Helvetica")
           .fontSize(size);
 
         const height = doc.heightOfString(value, {
-          width: availableWidth,
+          width: width - indent,
           lineGap: gap
         });
 
@@ -1400,7 +1380,7 @@ function createStudyPdf(title, markdown) {
 
         doc.fillColor(options.color || C.body)
           .text(value, {
-            width: availableWidth,
+            width: width - indent,
             indent,
             lineGap: gap,
             align: "left"
@@ -1414,30 +1394,10 @@ function createStudyPdf(title, markdown) {
         if (!value) return;
 
         const styles = {
-          1: {
-            size: 21,
-            color: C.burgundy,
-            before: 13,
-            after: 9
-          },
-          2: {
-            size: 16,
-            color: C.burgundy,
-            before: 12,
-            after: 7
-          },
-          3: {
-            size: 12.5,
-            color: C.dark,
-            before: 9,
-            after: 5
-          },
-          4: {
-            size: 11,
-            color: C.dark,
-            before: 7,
-            after: 4
-          }
+          1: { size: 21, color: C.burgundy, before: 13, after: 9 },
+          2: { size: 16, color: C.burgundy, before: 12, after: 7 },
+          3: { size: 12.5, color: C.dark, before: 9, after: 5 },
+          4: { size: 11, color: C.dark, before: 7, after: 4 }
         };
 
         const style = styles[level] || styles[3];
@@ -1445,17 +1405,12 @@ function createStudyPdf(title, markdown) {
         doc.moveDown(style.before / 10);
         doc.font("Helvetica-Bold").fontSize(style.size);
 
-        const height = doc.heightOfString(value, {
-          width
-        });
+        const height = doc.heightOfString(value, { width });
 
         ensureSpace(height + 15);
 
         doc.fillColor(style.color)
-          .text(value, {
-            width,
-            lineGap: 2
-          });
+          .text(value, { width, lineGap: 2 });
 
         if (level === 1) {
           doc.moveDown(0.2);
@@ -1523,9 +1478,7 @@ function createStudyPdf(title, markdown) {
           lineGap: 3
         });
 
-        const labelHeight = 13;
-        const boxHeight =
-          padding * 2 + labelHeight + 5 + textHeight;
+        const boxHeight = padding * 2 + 13 + 5 + textHeight;
 
         ensureSpace(Math.min(boxHeight, 100) + 10);
 
@@ -1533,7 +1486,7 @@ function createStudyPdf(title, markdown) {
 
         doc.save();
         doc.roundedRect(left, y, width, boxHeight, 5)
-          .fill(background || C.noteBg);
+          .fill(background || C.paleGold);
         doc.restore();
 
         doc.save();
@@ -1570,10 +1523,7 @@ function createStudyPdf(title, markdown) {
         const innerWidth = width - padding * 2;
         const fontSize = 8;
 
-        doc.font("Courier").fontSize(fontSize);
-
         const lines = value.split("\n");
-
         let position = 0;
 
         while (position < lines.length) {
@@ -1591,6 +1541,8 @@ function createStudyPdf(title, markdown) {
             position,
             position + count
           ).join("\n");
+
+          doc.font("Courier").fontSize(fontSize);
 
           const partHeight = doc.heightOfString(part, {
             width: innerWidth,
@@ -1627,8 +1579,8 @@ function createStudyPdf(title, markdown) {
         }
       }
 
-      function parseTableRow(lineText) {
-        return lineText
+      function parseTableRow(value) {
+        return value
           .trim()
           .replace(/^\|/, "")
           .replace(/\|$/, "")
@@ -1636,9 +1588,9 @@ function createStudyPdf(title, markdown) {
           .map(cell => plain(cell.trim()));
       }
 
-      function isTableSeparator(lineText) {
-        return /^\s*\|?[\s:|-]+\|?\s*$/.test(lineText) &&
-          lineText.includes("-");
+      function isTableSeparator(value) {
+        return /^\s*\|?[\s:|-]+\|?\s*$/.test(value) &&
+          value.includes("-");
       }
 
       function drawTable(rows) {
@@ -1692,7 +1644,6 @@ function createStudyPdf(title, markdown) {
             const x = left + i * colWidth;
 
             doc.save();
-
             doc.rect(x, y, colWidth, rowHeight)
               .fillAndStroke(
                 header
@@ -1700,7 +1651,6 @@ function createStudyPdf(title, markdown) {
                   : (rowIndex % 2 === 0 ? C.tableAlt : C.white),
                 header ? C.burgundy : C.border
               );
-
             doc.restore();
 
             doc.font(header ? "Helvetica-Bold" : "Helvetica")
@@ -1724,8 +1674,7 @@ function createStudyPdf(title, markdown) {
 
       /* TITLE PANEL */
 
-      const cleanTitle =
-        plain(title) || "RashAI Study Notes";
+      const cleanTitle = plain(title) || "RashAI Study Notes";
 
       doc.font("Helvetica-Bold").fontSize(24);
 
@@ -1876,9 +1825,7 @@ function createStudyPdf(title, markdown) {
           continue;
         }
 
-        const bulletMatch = trimmed.match(
-          /^[-*+]\s+(.+)$/
-        );
+        const bulletMatch = trimmed.match(/^[-*+]\s+(.+)$/);
 
         if (bulletMatch) {
           flushParagraph();
@@ -1914,11 +1861,11 @@ function createStudyPdf(title, markdown) {
           const label = calloutMatch[1];
           const extra = calloutMatch[2];
 
-          if (extra) {
-            callout(extra, label, C.noteBg);
-          } else {
-            callout(label, "Remember", C.noteBg);
-          }
+          callout(
+            extra || label,
+            extra ? label : "Remember",
+            C.paleGold
+          );
 
           continue;
         }
@@ -1942,21 +1889,15 @@ function createStudyPdf(title, markdown) {
         pageIndex++
       ) {
         doc.switchToPage(pageIndex);
-
         doc.save();
 
         doc.font("Helvetica-Bold")
           .fontSize(7.5)
           .fillColor(C.burgundy)
-          .text(
-            "RASHAI  |  STUDY COMPANION",
-            left,
-            28,
-            {
-              width,
-              align: "left"
-            }
-          );
+          .text("RASHAI  |  STUDY COMPANION", left, 28, {
+            width,
+            align: "left"
+          });
 
         doc.moveTo(left, 43)
           .lineTo(left + width, 43)
@@ -1973,15 +1914,10 @@ function createStudyPdf(title, markdown) {
         doc.font("Helvetica")
           .fontSize(8)
           .fillColor(C.muted)
-          .text(
-            "Generated by RashAI",
-            left,
-            doc.page.height - 37,
-            {
-              width: width / 2,
-              align: "left"
-            }
-          );
+          .text("Generated by RashAI", left, doc.page.height - 37, {
+            width: width / 2,
+            align: "left"
+          });
 
         doc.font("Helvetica-Bold")
           .fontSize(8)
@@ -2006,26 +1942,20 @@ function createStudyPdf(title, markdown) {
   });
 }
 
-/* -------------------------------------------------------
-   PDF API ROUTE
-------------------------------------------------------- */
+/* =====================================================
+   PDF API
+===================================================== */
 
 async function handlePdf(req, res) {
-  const ip = getClientIP(req);
-  const limit = checkRateLimit(`pdf:${ip}`);
+  const limit = checkRateLimit(`pdf:${getClientIP(req)}`);
 
   if (!limit.allowed) {
     send(
       res,
       429,
-      {
-        error: "Too many PDF requests. Please wait a moment."
-      },
-      {
-        "Retry-After": String(limit.retryAfter)
-      }
+      { error: "Too many PDF requests. Please wait a moment." },
+      { "Retry-After": String(limit.retryAfter) }
     );
-
     return;
   }
 
@@ -2034,18 +1964,11 @@ async function handlePdf(req, res) {
   try {
     raw = await readBody(req);
   } catch (error) {
-    if (error.message === "REQUEST_TOO_LARGE") {
-      send(res, 413, {
-        error: "The PDF request is too large."
-      });
-
-      return;
-    }
-
-    send(res, 400, {
-      error: "Could not read the PDF request."
+    send(res, error.message === "REQUEST_TOO_LARGE" ? 413 : 400, {
+      error: error.message === "REQUEST_TOO_LARGE"
+        ? "The PDF request is too large."
+        : "Could not read the PDF request."
     });
-
     return;
   }
 
@@ -2054,10 +1977,7 @@ async function handlePdf(req, res) {
   try {
     payload = JSON.parse(raw);
   } catch {
-    send(res, 400, {
-      error: "Invalid JSON body."
-    });
-
+    send(res, 400, { error: "Invalid JSON body." });
     return;
   }
 
@@ -2069,7 +1989,6 @@ async function handlePdf(req, res) {
     send(res, 400, {
       error: "The PDF request must contain a valid JSON object."
     });
-
     return;
   }
 
@@ -2085,7 +2004,6 @@ async function handlePdf(req, res) {
     send(res, 400, {
       error: "There is no content to put in the PDF."
     });
-
     return;
   }
 
@@ -2093,15 +2011,11 @@ async function handlePdf(req, res) {
     send(res, 413, {
       error: "PDF content is too long. Please shorten it."
     });
-
     return;
   }
 
   try {
-    const pdfBuffer = await createStudyPdf(
-      title,
-      content
-    );
+    const pdfBuffer = await createStudyPdf(title, content);
 
     sendPdf(
       res,
@@ -2109,10 +2023,7 @@ async function handlePdf(req, res) {
       safeFilename(title)
     );
   } catch (error) {
-    console.error(
-      "PDF generation failed:",
-      error?.message || error
-    );
+    console.error("PDF generation failed:", error.message);
 
     send(res, 500, {
       error: friendlyMessage("PDF_GENERATION_FAILED")
@@ -2120,13 +2031,12 @@ async function handlePdf(req, res) {
   }
 }
 
-/* -------------------------------------------------------
-   CHAT API ROUTE
-------------------------------------------------------- */
+/* =====================================================
+   CHAT API
+===================================================== */
 
 async function handleChat(req, res) {
-  const ip = getClientIP(req);
-  const limit = checkRateLimit(`chat:${ip}`);
+  const limit = checkRateLimit(`chat:${getClientIP(req)}`);
 
   if (!limit.allowed) {
     send(
@@ -2139,7 +2049,6 @@ async function handleChat(req, res) {
         "Retry-After": String(limit.retryAfter)
       }
     );
-
     return;
   }
 
@@ -2148,18 +2057,11 @@ async function handleChat(req, res) {
   try {
     raw = await readBody(req);
   } catch (error) {
-    if (error.message === "REQUEST_TOO_LARGE") {
-      send(res, 413, {
-        error: "The request is too large."
-      });
-
-      return;
-    }
-
-    send(res, 400, {
-      error: "Could not read the request."
+    send(res, error.message === "REQUEST_TOO_LARGE" ? 413 : 400, {
+      error: error.message === "REQUEST_TOO_LARGE"
+        ? "The request is too large."
+        : "Could not read the request."
     });
-
     return;
   }
 
@@ -2168,10 +2070,7 @@ async function handleChat(req, res) {
   try {
     payload = JSON.parse(raw);
   } catch {
-    send(res, 400, {
-      error: "Invalid JSON body."
-    });
-
+    send(res, 400, { error: "Invalid JSON body." });
     return;
   }
 
@@ -2183,7 +2082,6 @@ async function handleChat(req, res) {
     send(res, 400, {
       error: "The request must contain a valid JSON object."
     });
-
     return;
   }
 
@@ -2194,10 +2092,7 @@ async function handleChat(req, res) {
   const history = rawMessages
     .filter(message =>
       message &&
-      (
-        message.role === "user" ||
-        message.role === "assistant"
-      ) &&
+      ["user", "assistant"].includes(message.role) &&
       typeof message.content === "string"
     )
     .slice(-40)
@@ -2210,7 +2105,6 @@ async function handleChat(req, res) {
     send(res, 400, {
       error: "No valid messages were provided."
     });
-
     return;
   }
 
@@ -2218,9 +2112,7 @@ async function handleChat(req, res) {
   let image = null;
 
   try {
-    const extracted = await extractAttachment(
-      payload.attachment
-    );
+    const extracted = await extractAttachment(payload.attachment);
 
     attachmentText = extracted.text;
     image = extracted.image;
@@ -2229,22 +2121,17 @@ async function handleChat(req, res) {
       send(res, 413, {
         error: "Attached files must be 5 MB or smaller."
       });
-
       return;
     }
 
     if (error.message === "INVALID_ATTACHMENT") {
       send(res, 400, {
-        error: "The attachment could not be read."
+        error: "The attachment could not be read or is unsupported."
       });
-
       return;
     }
 
-    console.error(
-      "Attachment extraction failed:",
-      error
-    );
+    console.error("Attachment extraction failed:", error.message);
   }
 
   const messages = makeMessages(
@@ -2253,12 +2140,10 @@ async function handleChat(req, res) {
     image
   );
 
-  const isContinue = payload.continue === true;
-
   try {
     const result = await generateAnswer({
       messages,
-      isContinue,
+      isContinue: payload.continue === true,
       deadline: Date.now() + GEN_TIME_BUDGET_MS
     });
 
@@ -2270,10 +2155,7 @@ async function handleChat(req, res) {
         : ""
     });
   } catch (error) {
-    console.error(
-      "Generation failed:",
-      error.message
-    );
+    console.error("Generation failed:", error.message);
 
     send(res, 502, {
       error: friendlyMessage(error.message)
@@ -2281,9 +2163,9 @@ async function handleChat(req, res) {
   }
 }
 
-/* -------------------------------------------------------
+/* =====================================================
    STATIC FILES
-------------------------------------------------------- */
+===================================================== */
 
 const STATIC_ROUTES = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
@@ -2303,13 +2185,18 @@ function serveStatic(res, pathname) {
     path.join(__dirname, file),
     (error, data) => {
       if (error) {
+        if (res.headersSent || res.destroyed) return;
+
         res.writeHead(404, {
-          "Content-Type": "text/plain; charset=utf-8"
+          "Content-Type": "text/plain; charset=utf-8",
+          ...corsHeaders(res.requestOrigin)
         });
 
         res.end("Not found");
         return;
       }
+
+      if (res.headersSent || res.destroyed) return;
 
       res.writeHead(200, {
         "Content-Type": type,
@@ -2326,15 +2213,22 @@ function serveStatic(res, pathname) {
   return true;
 }
 
-/* -------------------------------------------------------
-   SERVER
-------------------------------------------------------- */
+/* =====================================================
+   HTTP SERVER
+===================================================== */
 
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin;
 
   req.requestOrigin = origin;
   res.requestOrigin = origin;
+
+  if (origin && !ALLOWED_ORIGINS.has(origin)) {
+    send(res, 403, {
+      error: "This origin is not allowed."
+    });
+    return;
+  }
 
   if (req.method === "OPTIONS") {
     res.writeHead(204, corsHeaders(origin));
@@ -2350,7 +2244,10 @@ const server = http.createServer(async (req, res) => {
       "http://localhost"
     ).pathname;
   } catch {
-    pathname = "/";
+    send(res, 400, {
+      error: "Invalid request URL."
+    });
+    return;
   }
 
   if (
@@ -2365,7 +2262,6 @@ const server = http.createServer(async (req, res) => {
         openrouter: Boolean(OPENROUTER_API_KEY)
       }
     });
-
     return;
   }
 
@@ -2373,7 +2269,15 @@ const server = http.createServer(async (req, res) => {
     req.method === "POST" &&
     pathname === "/api/chat"
   ) {
-    await handleChat(req, res);
+    try {
+      await handleChat(req, res);
+    } catch (error) {
+      console.error("Unexpected chat error:", error);
+
+      send(res, 500, {
+        error: "An unexpected server error occurred."
+      });
+    }
     return;
   }
 
@@ -2381,7 +2285,15 @@ const server = http.createServer(async (req, res) => {
     req.method === "POST" &&
     pathname === "/api/pdf"
   ) {
-    await handlePdf(req, res);
+    try {
+      await handlePdf(req, res);
+    } catch (error) {
+      console.error("Unexpected PDF error:", error);
+
+      send(res, 500, {
+        error: friendlyMessage("PDF_GENERATION_FAILED")
+      });
+    }
     return;
   }
 
@@ -2396,6 +2308,10 @@ const server = http.createServer(async (req, res) => {
     error: "Not found."
   });
 });
+
+/* =====================================================
+   SERVER START
+===================================================== */
 
 server.listen(PORT, () => {
   console.log(`RashAI server listening on port ${PORT}`);
