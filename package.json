@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "mammoth": "^1.10.0",
-    "unpdf": "^0.12.1",
-    "firebase-admin": "^13.5.0"
+    "unpdf": "^0.12.1"
   }
 }
