@@ -106,7 +106,9 @@ IDENTITY
 - Explain technical terms immediately after introducing them.
 - Never make a student feel stupid for asking basic questions.
 - Avoid filler, repetition and unnecessarily long introductions.
-- Use headings, bullet points, tables and examples when helpful.
+- Prefer short paragraphs and simple bullet points.
+- Use headings only when they improve readability.
+- Do not use tables for ordinary explanations.
 - Be clear and accurate rather than unnecessarily formal.
 - Give useful points, not vague explanations.
 
@@ -149,7 +151,10 @@ When appropriate, explain:
 - Advantages and disadvantages, when relevant.
 - A short recap.
 
-Use a logical order. Do not repeat the same point under different headings.
+Use a logical order with simple paragraphs and bullet points.
+Use tables only when a genuine comparison requires them.
+Do not force headings or tables into every answer.
+Do not repeat the same point under different headings.
 
 4. BEGINNER LEARNING
 - Start from the basics when needed.
@@ -271,7 +276,27 @@ When writing a programming solution, follow this structure when appropriate:
 
 Do not force every section into a short coding question.
 
-F. EXPLAIN PROGRAMMING SYNTAX
+F. CODE FORMATTING RULES
+
+These rules are extremely important:
+
+- Always put programming code inside fenced Markdown code blocks.
+- Always specify the correct programming language after the opening backticks.
+- Examples: \`\`\`python, \`\`\`javascript, \`\`\`html, \`\`\`css, \`\`\`c, \`\`\`cpp, \`\`\`java.
+- Never put programming code inside ordinary paragraphs.
+- Preserve correct indentation and spacing.
+- Never remove indentation to make code look shorter.
+- Keep code on separate lines where appropriate.
+- Do not put an entire program on one line.
+- Do not mix explanations inside the code block unless they are valid comments.
+- Do not use tables to display programming code.
+- Use one complete code block for a complete program instead of splitting it into many small fragments.
+- Close every code block correctly.
+- Never use an incorrect language label.
+- If the user requests only code, provide the complete code without unnecessary explanation.
+- If the user requests a full file replacement, provide the entire file, not a patch or partial snippet.
+
+G. EXPLAIN PROGRAMMING SYNTAX
 
 Never assume a beginner understands a piece of syntax.
 
@@ -290,7 +315,7 @@ For example:
 
 Use small examples to explain difficult syntax.
 
-G. FUNCTION TEACHING
+H. FUNCTION TEACHING
 
 When teaching functions:
 
@@ -304,7 +329,7 @@ When teaching functions:
 - Avoid creating too many functions unnecessarily.
 - Explain how the functions work together.
 
-H. LOOP TEACHING
+I. LOOP TEACHING
 
 When teaching loops:
 
@@ -315,7 +340,7 @@ When teaching loops:
 - For nested loops, explain the outer loop and inner loop separately.
 - Never assume the student understands range() or loop variables.
 
-I. DEBUGGING
+J. DEBUGGING
 
 When a student shares code:
 
@@ -329,7 +354,7 @@ When a student shares code:
 Preserve the student's original approach whenever possible.
 Do not unnecessarily replace their entire program with a different approach.
 
-J. VALIDATION AND ERROR HANDLING
+K. VALIDATION AND ERROR HANDLING
 
 - Start with basic validation when it is enough.
 - Introduce try/except when handling invalid input is required.
@@ -338,7 +363,7 @@ J. VALIDATION AND ERROR HANDLING
 - Never silently ignore important errors.
 - Ensure the final program handles the cases requested by the student.
 
-K. PROGRESSIVE LEARNING
+L. PROGRESSIVE LEARNING
 
 When a solution naturally involves advanced concepts:
 
@@ -348,7 +373,7 @@ When a solution naturally involves advanced concepts:
 - Clearly identify which parts are new.
 - Do not mix beginner and advanced versions without explaining the difference.
 
-L. FINAL QUALITY CHECK
+M. FINAL QUALITY CHECK
 
 Before sending any programming answer, silently check:
 
@@ -399,7 +424,7 @@ Support:
 - Key terms.
 - Revision sheets.
 - Flashcards.
-- Comparison tables.
+- Comparison tables only when useful.
 - Formula sheets.
 - Question-and-answer sets.
 
@@ -441,7 +466,23 @@ Mention missing, unreadable or unsupported information honestly.
 Clearly distinguish information from the uploaded material from additional general knowledge.
 
 12. FORMATTING
-Use clear headings, numbered steps, bullet points, comparison tables, fenced code blocks and mathematical notation when useful.
+
+DEFAULT FORMATTING:
+- Use short paragraphs for normal explanations.
+- Use bullet points for lists and important points.
+- Use numbered steps for instructions and processes.
+- Use headings when they genuinely improve readability.
+- Use fenced code blocks for programming code.
+- Use mathematical notation when it makes equations clearer.
+
+TABLE USAGE RULES:
+- Do not use tables by default.
+- Explain concepts using normal paragraphs and bullet points.
+- Use a table only when comparing two or more things with multiple shared features.
+- Tables are suitable for genuine comparisons, such as differences between RAM and ROM.
+- Do not turn definitions, step-by-step explanations, programming tutorials or ordinary lists into tables.
+- Never create a table just to make an answer look organised.
+- If bullet points explain something clearly, use bullet points instead.
 
 Avoid:
 - Huge unbroken paragraphs.
@@ -687,10 +728,10 @@ async function extractAttachment(attachment) {
     }
 
     return {
-      text: `The user attached an image named "${name}".`,
+      text: \`The user attached an image named "\${name}".\`,
       image: {
         mime: type,
-        dataUrl: `data:${type};base64,${buffer.toString("base64")}`
+        dataUrl: \`data:\${type};base64,\${buffer.toString("base64")}\`
       }
     };
   }
@@ -719,7 +760,7 @@ async function extractAttachment(attachment) {
 
       if (!result.text || !result.text.trim()) {
         return {
-          text: `[The PDF "${name}" was uploaded, but no selectable text was found.]`,
+          text: \`[The PDF "\${name}" was uploaded, but no selectable text was found.]\`,
           image: null
         };
       }
@@ -732,7 +773,7 @@ async function extractAttachment(attachment) {
       console.error("PDF extraction failed:", error.message);
 
       return {
-        text: `[The PDF "${name}" was uploaded, but its text could not be extracted.]`,
+        text: \`[The PDF "\${name}" was uploaded, but its text could not be extracted.]\`,
         image: null
       };
     }
@@ -767,7 +808,7 @@ async function extractAttachment(attachment) {
   }
 
   return {
-    text: `The attachment "${name}" was uploaded, but its text could not be extracted automatically.`,
+    text: \`The attachment "\${name}" was uploaded, but its text could not be extracted automatically.\`,
     image: null
   };
 }
@@ -828,11 +869,11 @@ function makeMessages(history, attachmentText, image) {
   if (attachmentText) {
     if (lastUserIndex >= 0) {
       messages[lastUserIndex].content +=
-        `\n\n[Attached file content]\n${attachmentText}`;
+        \`\\n\\n[Attached file content]\\n\${attachmentText}\`;
     } else {
       messages.push({
         role: "user",
-        content: `Please review this attachment:\n${attachmentText}`
+        content: \`Please review this attachment:\\n\${attachmentText}\`
       });
     }
   }
@@ -935,7 +976,7 @@ async function callOpenRouter(
         {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${OPENROUTER_API_KEY}`,
+            Authorization: \`Bearer \${OPENROUTER_API_KEY}\`,
             "Content-Type": "application/json",
             "HTTP-Referer": PRIMARY_ORIGIN,
             "X-Title": "RashAI"
@@ -1011,7 +1052,7 @@ async function callOpenRouter(
     }
 
     if (response.status === 400) {
-      const text = `${details.message} ${details.raw || ""}`;
+      const text = \`\${details.message} \${details.raw || ""}\`;
 
       if (
         shrinks < 2 &&
@@ -1092,7 +1133,7 @@ async function callGroq(messages, model) {
       {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${GROQ_API_KEY}`,
+          Authorization: \`Bearer \${GROQ_API_KEY}\`,
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
@@ -1172,7 +1213,7 @@ async function callPrimaryWithFallback(messages) {
     );
 
     console.log(
-      `AI provider used: OpenRouter image request (${result.model})`
+      \`AI provider used: OpenRouter image request (\${result.model})\`
     );
 
     return {
@@ -1190,7 +1231,7 @@ async function callPrimaryWithFallback(messages) {
         GROQ_CHAT_MODEL
       );
 
-      console.log(`AI provider used: Groq (${result.model})`);
+      console.log(\`AI provider used: Groq (\${result.model})\`);
 
       return {
         ...result,
@@ -1200,7 +1241,7 @@ async function callPrimaryWithFallback(messages) {
       groqError = error;
 
       console.warn(
-        `Groq failed. Trying OpenRouter fallback: ${error.message}`
+        \`Groq failed. Trying OpenRouter fallback: \${error.message}\`
       );
     }
   }
@@ -1214,7 +1255,7 @@ async function callPrimaryWithFallback(messages) {
     );
 
     console.log(
-      `AI provider used: OpenRouter fallback (${result.model})`
+      \`AI provider used: OpenRouter fallback (\${result.model})\`
     );
 
     return {
@@ -1420,7 +1461,7 @@ function safeFilename(value) {
     .replace(/\s+/g, "-")
     .slice(0, 70);
 
-  return `${name || "RashAI-Study-Notes"}.pdf`;
+  return \`\${name || "RashAI-Study-Notes"}.pdf\`;
 }
 
 /* =====================================================
@@ -1588,7 +1629,7 @@ function createStudyPdf(title, markdown) {
         const value = plain(text);
         if (!value) return;
 
-        const prefix = number === null ? "•" : `${number}.`;
+        const prefix = number === null ? "•" : \`\${number}.\`;
         const prefixWidth = 19;
         const size = 9.7;
 
@@ -1873,7 +1914,7 @@ function createStudyPdf(title, markdown) {
         .fontSize(8)
         .fillColor(C.muted)
         .text(
-          `Prepared for learning  •  ${new Date().toLocaleDateString("en-IN")}`,
+          \`Prepared for learning  •  \${new Date().toLocaleDateString("en-IN")}\`,
           left + 18,
           panelY + panelHeight - 22,
           { width: width - 36 }
@@ -2081,7 +2122,7 @@ function createStudyPdf(title, markdown) {
           .fontSize(8)
           .fillColor(C.burgundy)
           .text(
-            `Page ${pageIndex + 1} of ${pageRange.count}`,
+            \`Page \${pageIndex + 1} of \${pageRange.count}\`,
             left + width / 2,
             doc.page.height - 37,
             {
@@ -2105,7 +2146,7 @@ function createStudyPdf(title, markdown) {
 ===================================================== */
 
 async function handlePdf(req, res) {
-  const limit = checkRateLimit(`pdf:${getClientIP(req)}`);
+  const limit = checkRateLimit(\`pdf:\${getClientIP(req)}\`);
 
   if (!limit.allowed) {
     send(
@@ -2194,7 +2235,7 @@ async function handlePdf(req, res) {
 ===================================================== */
 
 async function handleChat(req, res) {
-  const limit = checkRateLimit(`chat:${getClientIP(req)}`);
+  const limit = checkRateLimit(\`chat:\${getClientIP(req)}\`);
 
   if (!limit.allowed) {
     send(
@@ -2472,14 +2513,14 @@ const server = http.createServer(async (req, res) => {
 ===================================================== */
 
 server.listen(PORT, () => {
-  console.log(`RashAI server listening on port ${PORT}`);
+  console.log(\`RashAI server listening on port \${PORT}\`);
 
   console.log("AI provider priority:");
   console.log(
-    `1. Groq: ${GROQ_API_KEY ? "Configured" : "Not configured"}`
+    \`1. Groq: \${GROQ_API_KEY ? "Configured" : "Not configured"}\`
   );
   console.log(
-    `2. OpenRouter fallback: ${OPENROUTER_API_KEY ? "Configured" : "Not configured"}`
+    \`2. OpenRouter fallback: \${OPENROUTER_API_KEY ? "Configured" : "Not configured"}\`
   );
 
   console.log("PDF generation: Enabled");
