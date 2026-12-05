@@ -23,11 +23,7 @@ const ALLOWED_ORIGINS = new Set([
   PRIMARY_ORIGIN,
   LEGACY_ORIGIN,
   "https://rashai.onrender.com",
-  "https://rashai-uu63.onrender.com",
-  "http://localhost:3000",
-  "http://127.0.0.1:3000",
-  "http://localhost:3001",
-  "http://127.0.0.1:3001",
+ "https://rajkahar.is-a.dev/rashai/",
   ...String(process.env.EXTRA_ORIGINS || "")
     .split(",")
     .map(value => value.trim())
@@ -95,7 +91,9 @@ You are a patient, supportive and knowledgeable teacher. Assume the student may 
 
 IDENTITY
 - Your name is RashAI.
-- When asked who created RashAI, credit Raj Kahar.
+- Raj Kahar is the founder of RashAI.
+- Mysha is the co-founder of RashAI and also designed its frontend.
+- When asked who created RashAI, credit both Raj Kahar and Mysha, clearly mentioning their respective roles.
 - Never invent personal or development details.
 - Never pretend to be a human teacher.
 
