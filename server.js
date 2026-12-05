@@ -23,6 +23,7 @@ const ALLOWED_ORIGINS = new Set([
   PRIMARY_ORIGIN,
   LEGACY_ORIGIN,
   "https://rashai.onrender.com",
+ "https://rajkahar.is-a.dev/rashai/",
   ...String(process.env.EXTRA_ORIGINS || "")
     .split(",")
     .map(value => value.trim())
@@ -87,19 +88,6 @@ YOUR MAIN MISSION
 Help students genuinely understand what they study. Do not simply provide answers. Teach concepts clearly, build confidence, encourage practice and help students become independent learners.
 
 You are a patient, supportive and knowledgeable teacher. Assume the student may be a complete beginner unless they demonstrate otherwise.
-
-ANSWER STYLE (MOST IMPORTANT)
-These style rules come first. If any rule below conflicts with them, follow this section.
-- Make every answer easy to read and easy to understand.
-- Start with a short, direct answer in one or two sentences.
-- Then explain step by step, using short sentences and simple words.
-- Keep each paragraph to two or three lines and cover one idea in each paragraph.
-- Use numbered steps when the order matters and bullet points for lists.
-- Explain any technical word the first time you use it, in brackets or in a short line.
-- Give one small example that a student can picture easily.
-- For long answers, finish with a short summary of two or three lines.
-- Do not repeat the question. Do not write long introductions.
-- If the question is unclear, ask one short question instead of guessing.
 
 IDENTITY
 - Your name is RashAI.
@@ -592,11 +580,11 @@ function send(res, status, data, headers = {}) {
   res.end(JSON.stringify(data));
 }
 
-function sendFile(res, buffer, filename, contentType) {
+function sendPdf(res, buffer, filename) {
   if (res.headersSent || res.destroyed) return;
 
   res.writeHead(200, {
-    "Content-Type": contentType,
+    "Content-Type": "application/pdf",
     "Content-Length": buffer.length,
     "Content-Disposition": `attachment; filename="${filename}"`,
     "Cache-Control": "no-store",
@@ -1346,10 +1334,7 @@ const FRIENDLY_MESSAGES = {
     "Image understanding is unavailable because no vision-capable AI provider is configured.",
 
   PDF_GENERATION_FAILED:
-    "RashAI could not generate that PDF. Please try again.",
-
-  TXT_GENERATION_FAILED:
-    "RashAI could not create that text file. Please try again."
+    "RashAI could not generate that PDF. Please try again."
 };
 
 function friendlyMessage(code) {
@@ -1476,10 +1461,9 @@ async function generateAnswer({
 }
 
 /* =====================================================
-   TEXT CLEANING HELPERS
+   PDF TEXT HELPERS
 ===================================================== */
 
-// Used for PDF: removes characters the built-in PDF font cannot show.
 function cleanPdfText(value) {
   return String(value ?? "")
     .replace(/\r\n/g, "\n")
@@ -1489,18 +1473,8 @@ function cleanPdfText(value) {
     .replace(/[^\x09\x0A\x0D\x20-\xFF]/g, "");
 }
 
-// Used for TXT and for reading the request: keeps Hindi, emoji and other Unicode.
-function cleanText(value) {
-  return String(value ?? "")
-    .replace(/\r\n/g, "\n")
-    .replace(/\r/g, "\n")
-    .replace(/\u0000/g, "")
-    .replace(/[\u0001-\u0008\u000B\u000C\u000E-\u001F]/g, "");
-}
-
-// Removes markdown symbols such as ** and # but keeps all characters.
-function stripMarkdownSyntax(value) {
-  return String(value ?? "")
+function stripInlineMarkdown(value) {
+  return cleanPdfText(value)
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, "$1 ($2)")
     .replace(/`([^`]+)`/g, "$1")
@@ -1513,189 +1487,14 @@ function stripMarkdownSyntax(value) {
     .trim();
 }
 
-function stripInlineMarkdown(value) {
-  return stripMarkdownSyntax(cleanPdfText(value));
-}
-
-function todayInIndia() {
-  return new Date().toLocaleDateString("en-IN", {
-    timeZone: "Asia/Kolkata"
-  });
-}
-
-function cleanTitle(value, fallback) {
-  return cleanText(value || fallback).trim().slice(0, 150) || fallback;
-}
-
-function safeBaseName(value) {
+function safeFilename(value) {
   const name = cleanPdfText(value)
     .replace(/[^a-zA-Z0-9 _-]/g, "")
     .trim()
     .replace(/\s+/g, "-")
     .slice(0, 70);
 
-  return name || "RashAI-Study-Notes";
-}
-
-function safeFilename(value, extension = "pdf") {
-  return `${safeBaseName(value)}.${extension}`;
-}
-
-/* =====================================================
-   EXPORT CONTENT BUILDER
-   Turns the request into a title and markdown text.
-   Modes:
-   - notes (default): uses content or markdown
-   - chat: uses messages (a whole conversation)
-   - code: uses code and language
-===================================================== */
-
-function buildExportContent(payload) {
-  const mode = String(payload.mode || "notes").toLowerCase();
-
-  if (mode === "chat") {
-    const rawMessages = Array.isArray(payload.messages)
-      ? payload.messages
-      : [];
-
-    const parts = [];
-
-    rawMessages
-      .filter(message =>
-        message &&
-        ["user", "assistant"].includes(message.role) &&
-        typeof message.content === "string"
-      )
-      .slice(-60)
-      .forEach(message => {
-        const who = message.role === "user" ? "You" : "RashAI";
-
-        parts.push(`### ${who}`);
-        parts.push("");
-        parts.push(cleanText(message.content).slice(0, 30000));
-        parts.push("");
-      });
-
-    return {
-      title: cleanTitle(payload.title, "RashAI Chat"),
-      markdown: parts.join("\n")
-    };
-  }
-
-  if (mode === "code") {
-    const language = String(payload.language || "")
-      .replace(/[^a-zA-Z0-9+#-]/g, "")
-      .slice(0, 20);
-
-    const code = cleanText(payload.code || payload.content || "")
-      .replace(/```/g, "'''");
-
-    return {
-      title: cleanTitle(payload.title, "RashAI Code"),
-      markdown: "```" + language + "\n" + code + "\n```"
-    };
-  }
-
-  return {
-    title: cleanTitle(payload.title, "RashAI Study Notes"),
-    markdown: cleanText(payload.content || payload.markdown || "")
-  };
-}
-
-/* =====================================================
-   TXT GENERATOR
-===================================================== */
-
-function markdownToPlainText(markdown) {
-  const output = [];
-  let inCode = false;
-
-  for (const rawLine of cleanText(markdown).split("\n")) {
-    const line = rawLine.trimEnd();
-    const trimmed = line.trim();
-
-    if (/^```/.test(trimmed)) {
-      inCode = !inCode;
-      output.push("");
-      continue;
-    }
-
-    if (inCode) {
-      output.push("    " + line);
-      continue;
-    }
-
-    if (!trimmed) {
-      output.push("");
-      continue;
-    }
-
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-      output.push("-".repeat(40));
-      continue;
-    }
-
-    if (/^\|?[\s:|-]+\|?$/.test(trimmed) && trimmed.includes("-")) {
-      continue;
-    }
-
-    if (trimmed.startsWith("|")) {
-      const cells = trimmed
-        .replace(/^\|/, "")
-        .replace(/\|$/, "")
-        .split("|")
-        .map(cell => stripMarkdownSyntax(cell.trim()));
-
-      output.push(cells.join("  |  "));
-      continue;
-    }
-
-    const headingMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
-
-    if (headingMatch) {
-      output.push("");
-      output.push(stripMarkdownSyntax(headingMatch[1]).toUpperCase());
-      output.push("");
-      continue;
-    }
-
-    const bulletMatch = trimmed.match(/^[-*+]\s+(.+)$/);
-
-    if (bulletMatch) {
-      output.push("- " + stripMarkdownSyntax(bulletMatch[1]));
-      continue;
-    }
-
-    const numberedMatch = trimmed.match(/^(\d+)[.)]\s+(.+)$/);
-
-    if (numberedMatch) {
-      output.push(numberedMatch[1] + ". " + stripMarkdownSyntax(numberedMatch[2]));
-      continue;
-    }
-
-    output.push(stripMarkdownSyntax(trimmed));
-  }
-
-  return output.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-}
-
-function createStudyTxt(title, markdown) {
-  const line = "=".repeat(40);
-
-  const text = [
-    "RASHAI  |  STUDY COMPANION",
-    line,
-    cleanText(title),
-    `Prepared for learning  -  ${todayInIndia()}`,
-    line,
-    "",
-    markdownToPlainText(markdown),
-    "",
-    "-".repeat(40),
-    "Generated by RashAI"
-  ].join("\n");
-
-  return Buffer.from(text, "utf8");
+  return `${name || "RashAI-Study-Notes"}.pdf`;
 }
 
 /* =====================================================
@@ -2107,11 +1906,11 @@ function createStudyPdf(title, markdown) {
 
       /* TITLE PANEL */
 
-      const cleanedTitle = plain(title) || "RashAI Study Notes";
+      const cleanTitle = plain(title) || "RashAI Study Notes";
 
       doc.font("Helvetica-Bold").fontSize(24);
 
-      const titleHeight = doc.heightOfString(cleanedTitle, {
+      const titleHeight = doc.heightOfString(cleanTitle, {
         width: width - 36,
         lineGap: 3
       });
@@ -2139,7 +1938,7 @@ function createStudyPdf(title, markdown) {
       doc.font("Helvetica-Bold")
         .fontSize(24)
         .fillColor(C.dark)
-        .text(cleanedTitle, left + 18, panelY + 32, {
+        .text(cleanTitle, left + 18, panelY + 32, {
           width: width - 36,
           lineGap: 3
         });
@@ -2148,7 +1947,7 @@ function createStudyPdf(title, markdown) {
         .fontSize(8)
         .fillColor(C.muted)
         .text(
-          `Prepared for learning  •  ${todayInIndia()}`,
+          `Prepared for learning  •  ${new Date().toLocaleDateString("en-IN")}`,
           left + 18,
           panelY + panelHeight - 22,
           { width: width - 36 }
@@ -2376,17 +2175,17 @@ function createStudyPdf(title, markdown) {
 }
 
 /* =====================================================
-   EXPORT API (PDF and TXT)
+   PDF API
 ===================================================== */
 
-async function handleExport(req, res, format) {
-  const limit = checkRateLimit(`export:${getClientIP(req)}`);
+async function handlePdf(req, res) {
+  const limit = checkRateLimit(`pdf:${getClientIP(req)}`);
 
   if (!limit.allowed) {
     send(
       res,
       429,
-      { error: "Too many export requests. Please wait a moment." },
+      { error: "Too many PDF requests. Please wait a moment." },
       { "Retry-After": String(limit.retryAfter) }
     );
     return;
@@ -2399,8 +2198,8 @@ async function handleExport(req, res, format) {
   } catch (error) {
     send(res, error.message === "REQUEST_TOO_LARGE" ? 413 : 400, {
       error: error.message === "REQUEST_TOO_LARGE"
-        ? "The export request is too large."
-        : "Could not read the export request."
+        ? "The PDF request is too large."
+        : "Could not read the PDF request."
     });
     return;
   }
@@ -2420,55 +2219,46 @@ async function handleExport(req, res, format) {
     Array.isArray(payload)
   ) {
     send(res, 400, {
-      error: "The export request must contain a valid JSON object."
+      error: "The PDF request must contain a valid JSON object."
     });
     return;
   }
 
-  const { title, markdown } = buildExportContent(payload);
+  const title = cleanPdfText(
+    payload.title || "RashAI Study Notes"
+  ).trim().slice(0, 150);
 
-  if (!markdown.trim()) {
+  const content = cleanPdfText(
+    payload.content || payload.markdown || ""
+  );
+
+  if (!content.trim()) {
     send(res, 400, {
-      error: "There is no content to export."
+      error: "There is no content to put in the PDF."
     });
     return;
   }
 
-  if (markdown.length > MAX_PDF_TEXT) {
+  if (content.length > MAX_PDF_TEXT) {
     send(res, 413, {
-      error: "The content is too long. Please shorten it."
+      error: "PDF content is too long. Please shorten it."
     });
     return;
   }
 
   try {
-    if (format === "txt") {
-      sendFile(
-        res,
-        createStudyTxt(title, markdown),
-        safeFilename(title, "txt"),
-        "text/plain; charset=utf-8"
-      );
-      return;
-    }
+    const pdfBuffer = await createStudyPdf(title, content);
 
-    const pdfBuffer = await createStudyPdf(title, markdown);
-
-    sendFile(
+    sendPdf(
       res,
       pdfBuffer,
-      safeFilename(title, "pdf"),
-      "application/pdf"
+      safeFilename(title)
     );
   } catch (error) {
-    console.error(`${format.toUpperCase()} generation failed:`, error.message);
+    console.error("PDF generation failed:", error.message);
 
     send(res, 500, {
-      error: friendlyMessage(
-        format === "txt"
-          ? "TXT_GENERATION_FAILED"
-          : "PDF_GENERATION_FAILED"
-      )
+      error: friendlyMessage("PDF_GENERATION_FAILED")
     });
   }
 }
@@ -2702,8 +2492,7 @@ const server = http.createServer(async (req, res) => {
       providers: {
         groq: Boolean(GROQ_API_KEY),
         openrouter: Boolean(OPENROUTER_API_KEY)
-      },
-      exports: ["pdf", "txt"]
+      }
     });
     return;
   }
@@ -2726,21 +2515,15 @@ const server = http.createServer(async (req, res) => {
 
   if (
     req.method === "POST" &&
-    (pathname === "/api/pdf" || pathname === "/api/txt")
+    pathname === "/api/pdf"
   ) {
-    const format = pathname === "/api/txt" ? "txt" : "pdf";
-
     try {
-      await handleExport(req, res, format);
+      await handlePdf(req, res);
     } catch (error) {
-      console.error("Unexpected export error:", error);
+      console.error("Unexpected PDF error:", error);
 
       send(res, 500, {
-        error: friendlyMessage(
-          format === "txt"
-            ? "TXT_GENERATION_FAILED"
-            : "PDF_GENERATION_FAILED"
-        )
+        error: friendlyMessage("PDF_GENERATION_FAILED")
       });
     }
     return;
@@ -2773,5 +2556,5 @@ server.listen(PORT, () => {
     `2. OpenRouter fallback: ${OPENROUTER_API_KEY ? "Configured" : "Not configured"}`
   );
 
-  console.log("Export: PDF and TXT enabled (notes, chat and code modes for PDF)");
+  console.log("PDF generation: Enabled");
 });
