@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="en">
 <head>
@@ -6,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#eaf6ff">
 <title>RashAI — Study Companion</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="alternate icon" href="favicon.svg">
 
 <!-- Syntax highlighting -->
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/github.min.css">
@@ -81,7 +82,7 @@ button:disabled{cursor:not-allowed}
    SIDEBAR BRAND — square logo with RashAI inside
    ========================================= */
 .brand{display:flex;align-items:center;gap:10px;padding:2px 4px}
-.brand .logo{width:56px;height:56px;flex-shrink:0;display:block}
+.brand .logo{width:52px;height:52px;flex-shrink:0;display:block}
 .brand .logo svg{width:100%;height:100%;display:block;filter:drop-shadow(0 6px 14px rgba(12,42,77,.18))}
 .iconbtn{border:1px solid var(--line);background:var(--panel2);border-radius:12px;width:36px;height:36px;display:grid;place-items:center;flex-shrink:0;transition:.18s;color:var(--muted)}
 .iconbtn:hover{background:var(--panel3);border-color:var(--accent);color:var(--text);transform:translateY(-1px)}
@@ -139,10 +140,10 @@ header::after{
 #msgs{flex:1;overflow:auto;padding:28px 18px 16px;scroll-behavior:smooth;min-height:0;min-width:0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 
 /* =========================================
-   HERO / EMPTY STATE — square logo (RashAI inside) + tagline
+   HERO / EMPTY STATE — logo (RashAI inside) + tagline
    ========================================= */
 .hello{max-width:680px;margin:12vh auto 0;text-align:center;padding:0 12px}
-.hello .brand-logo{width:min(140px,36vw);height:auto;margin:0 auto 30px;filter:drop-shadow(0 22px 50px rgba(12,42,77,.22));animation:float 6s ease-in-out infinite}
+.hello .brand-logo{width:120px;height:auto;margin:0 auto 26px;filter:drop-shadow(0 18px 40px rgba(12,42,77,.20));animation:float 6s ease-in-out infinite}
 .hello .brand-logo svg{width:100%;height:100%;display:block}
 @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
 .hello .tagline{font-family:Fraunces,Georgia,serif;font-size:clamp(20px,3.2vw,30px);letter-spacing:-.02em;margin:0 0 10px;font-weight:400;line-height:1.25;color:var(--text)}
@@ -317,10 +318,10 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
   .icon-action{width:32px;height:32px}
   .icon-action svg{width:15px;height:15px}
   .hello{margin-top:8vh}
-  .hello .brand-logo{width:min(120px,32vw);margin-bottom:24px}
+  .hello .brand-logo{width:84px;margin-bottom:20px}
   .hello .tagline{font-size:clamp(18px,5vw,24px)}
   .hello p{font-size:14px}
-  .brand .logo{width:50px;height:50px}
+  .brand .logo{width:42px;height:42px}
   #bar{width:calc(100% - 16px);padding:5px;border-radius:20px}
   .hint{font-size:10px;padding:0 8px 8px}
   .assistant .bubble pre{font-size:12px;padding:14px 12px}
@@ -346,10 +347,10 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
   .assistant .bubble{padding:12px 12px}
   .user .bubble{max-width:92%}
   .hello{margin-top:7vh}
-  .hello .brand-logo{width:min(108px,30vw);margin-bottom:22px}
+  .hello .brand-logo{width:72px;margin-bottom:18px}
   .hello .tagline{font-size:clamp(17px,5.5vw,22px)}
   .hello p{font-size:13px;padding:0 6px}
-  .brand .logo{width:46px;height:46px}
+  .brand .logo{width:38px;height:38px}
   .iconbtn{width:34px;height:34px;border-radius:10px}
   #bar{padding:4px}
   #attach{width:34px;height:34px}
@@ -374,7 +375,6 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
   .msgrow{animation:none}
 }
 </style>
-<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 </head>
 
 <body class="empty">
