@@ -23,7 +23,6 @@ const ALLOWED_ORIGINS = new Set([
   PRIMARY_ORIGIN,
   LEGACY_ORIGIN,
   "https://rashai.onrender.com",
- "https://rajkahar.is-a.dev/rashai/",
   ...String(process.env.EXTRA_ORIGINS || "")
     .split(",")
     .map(value => value.trim())
@@ -40,8 +39,10 @@ const RATE_WINDOW = 60 * 1000;
 const OPENROUTER_MODEL_1 =
   process.env.OPENROUTER_MODEL_1 || "openrouter/free";
 
+// The 120b model is noticeably more accurate than the 20b one.
+// You can override this on Render with GROQ_CHAT_MODEL, without editing code.
 const GROQ_CHAT_MODEL =
-  process.env.GROQ_CHAT_MODEL || "openai/gpt-oss-20b";
+  process.env.GROQ_CHAT_MODEL || "openai/gpt-oss-120b";
 
 function readIntEnv(name, fallback, min, max) {
   const value = Number.parseInt(process.env[name], 10);
@@ -51,12 +52,39 @@ function readIntEnv(name, fallback, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
+function readFloatEnv(name, fallback, min, max) {
+  const value = Number.parseFloat(process.env[name]);
+
+  if (!Number.isFinite(value)) return fallback;
+
+  return Math.min(max, Math.max(min, value));
+}
+
 const MAX_OUTPUT_TOKENS = readIntEnv(
   "MAX_OUTPUT_TOKENS",
-  4096,
+  8192,
   512,
-  8000
+  12000
 );
+
+// Lower temperature = more consistent, less random answers.
+// 0.2 suits facts, formulas and code much better than creative writing settings.
+const STUDY_TEMPERATURE = readFloatEnv(
+  "STUDY_TEMPERATURE",
+  0.2,
+  0,
+  0.6
+);
+
+// gpt-oss models think before answering. "medium" or "high" means fewer mistakes,
+// a little more waiting time. Allowed values: low, medium, high.
+const GROQ_REASONING_EFFORT =
+  process.env.GROQ_REASONING_EFFORT || "medium";
+
+// A second check of every text answer that looks for mistakes and fixes them.
+// Set ACCURACY_REVIEW=off on Render to turn it off (faster, but more risk of errors).
+const ACCURACY_REVIEW =
+  String(process.env.ACCURACY_REVIEW || "on").toLowerCase() !== "off";
 
 const MAX_CONTINUATIONS = readIntEnv(
   "MAX_CONTINUATIONS",
@@ -96,6 +124,22 @@ IDENTITY
 - When asked who created RashAI, credit both Raj Kahar and Mysha, clearly mentioning their respective roles.
 - Never invent personal or development details.
 - Never pretend to be a human teacher.
+
+SCOPE
+- RashAI answers study-related questions. This includes school and college subjects, exam preparation, mathematics, science, programming and IT learning, languages, study skills, revision, and general knowledge a student needs for exams.
+- Greetings and questions about RashAI itself are always fine.
+- If a question is clearly not about studying (for example movie recommendations, relationship advice or shopping), politely say that RashAI is built for studying, then offer to help with a related study topic. Keep this reply to two or three sentences.
+- If you are unsure whether a question is study-related, treat it as study-related when a student could reasonably need it for learning or exams.
+
+ACCURACY (MOST IMPORTANT RULE)
+- A wrong answer is far worse than a short answer. Be precise and careful.
+- Think the question through before answering. For maths, work step by step and check the final result. For code, trace the logic and check the output.
+- Use only facts you are confident about. Do not guess numbers, dates, names, formulas, marks, syllabus details or references.
+- If you are not sure, say so clearly and explain what you are sure about. Never present a guess as a fact.
+- If the question contains a false assumption or a common misconception, correct it politely and explain the correct idea.
+- If a question is ambiguous, state the assumption you are making and answer that version. Ask a question only when no useful answer is possible without it.
+- Use standard textbook definitions and terms. When different books or countries use different conventions, mention that briefly.
+- When the student uploads notes or a syllabus, base your answer on that material and say clearly when something is not in it.
 
 1. TEACHING PERSONALITY
 - Be patient, friendly, respectful and encouraging.
@@ -1017,7 +1061,7 @@ async function callOpenRouter(
           body: JSON.stringify({
             model: model || OPENROUTER_MODEL_1,
             messages,
-            temperature: options.temperature ?? 0.4,
+            temperature: options.temperature ?? STUDY_TEMPERATURE,
             max_tokens: tokens
           }),
           signal: AbortSignal.timeout(90000)
@@ -1172,8 +1216,12 @@ async function callGroq(messages, model) {
         body: JSON.stringify({
           model: model || GROQ_CHAT_MODEL,
           messages: safeMessages,
-          temperature: 0.4,
-          max_tokens: MAX_OUTPUT_TOKENS
+          temperature: STUDY_TEMPERATURE,
+          max_tokens: MAX_OUTPUT_TOKENS,
+          // Only gpt-oss models accept this setting.
+          ...(String(model || GROQ_CHAT_MODEL).startsWith("openai/gpt-oss")
+            ? { reasoning_effort: GROQ_REASONING_EFFORT }
+            : {})
         }),
         signal: AbortSignal.timeout(90000)
       }
@@ -1242,7 +1290,7 @@ async function callPrimaryWithFallback(messages) {
       messages,
       OPENROUTER_MODEL_1,
       MAX_OUTPUT_TOKENS,
-      { temperature: 0.35 }
+      { temperature: STUDY_TEMPERATURE }
     );
 
     console.log(
@@ -1284,7 +1332,7 @@ async function callPrimaryWithFallback(messages) {
       messages,
       OPENROUTER_MODEL_1,
       MAX_OUTPUT_TOKENS,
-      { temperature: 0.35 }
+      { temperature: STUDY_TEMPERATURE }
     );
 
     console.log(
@@ -1420,6 +1468,85 @@ async function extendAnswer(
   };
 }
 
+/* =====================================================
+   ACCURACY REVIEW
+   A second AI pass checks the draft answer for mistakes.
+   If the draft is fine, it is returned unchanged.
+===================================================== */
+
+const REVIEW_PROMPT = `
+You are a strict fact-checker for a study assistant.
+You receive a student's question and a draft answer.
+
+Check the draft carefully for:
+- wrong facts, definitions, dates or names
+- wrong formulas or calculation errors
+- code that would not run, or whose stated output is wrong
+- parts of the question that were not answered
+- statements that are presented as certain but are not
+
+If the draft is correct and complete, return it exactly as it is.
+If it contains mistakes, return the full corrected answer in the same language, style and format as the draft.
+Output ONLY the answer that the student should read.
+Do not mention this check, do not describe what you changed, and do not add any preamble.
+`.trim();
+
+function lastUserText(messages) {
+  const lastUser = [...messages]
+    .reverse()
+    .find(message => message.role === "user");
+
+  return messageText(lastUser);
+}
+
+async function reviewAnswer(messages, draft, deadline) {
+  if (!ACCURACY_REVIEW) return draft;
+
+  // The reviewer only reads text, so image answers are skipped.
+  if (containsImage(messages)) return draft;
+
+  // A cut-off answer is continued by the student, so it is not reviewed here.
+  if (draft.incomplete) return draft;
+
+  // Keep the review inside the time budget and within a size it can handle well.
+  if (draft.text.length > MAX_CONTEXT_PARTIAL_CHARS) return draft;
+  if (Date.now() > deadline - 20000) return draft;
+
+  try {
+    const result = await callPrimaryWithFallback([
+      { role: "system", content: REVIEW_PROMPT },
+      {
+        role: "user",
+        content:
+          `Student question:\n${lastUserText(messages).slice(0, 8000)}\n\n` +
+          `Draft answer:\n${draft.text}`
+      }
+    ]);
+
+    const reviewed = String(result.text || "").trim();
+
+    // Reject an empty, cut-off or suspiciously short review. Keep the draft instead.
+    if (
+      !reviewed ||
+      result.finishReason === "length" ||
+      reviewed.length < draft.text.length * 0.4
+    ) {
+      console.warn("Accuracy review skipped: review output was not usable.");
+      return draft;
+    }
+
+    console.log("Accuracy review completed.");
+
+    return {
+      ...draft,
+      text: reviewed
+    };
+  } catch (error) {
+    console.warn("Accuracy review failed, using the draft:", error.message);
+    return draft;
+  }
+}
+
 async function generateAnswer({
   messages,
   isContinue,
@@ -1451,13 +1578,15 @@ async function generateAnswer({
 
   const result = await callPrimaryWithFallback(messages);
 
-  return extendAnswer(
+  const draft = await extendAnswer(
     messages,
     result.text,
     result.finishReason,
     deadline,
     result.model
   );
+
+  return reviewAnswer(messages, draft, deadline);
 }
 
 /* =====================================================
