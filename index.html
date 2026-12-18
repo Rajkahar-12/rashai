@@ -14,8 +14,16 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="alternate icon" href="favicon.svg">
 
+<!-- CHANGED: preconnect for faster CDN loads -->
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preconnect" href="https://cdnjs.cloudflare.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
 <!-- Syntax highlighting -->
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/github.min.css">
+
+<!-- CHANGED: KaTeX stylesheet was missing -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 
 <style>
 /* =========================================
@@ -524,8 +532,6 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-
-<!-- Highlight.js common build includes Python, JavaScript, C, C++, Java, HTML, CSS and more -->
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
 
 <script>
@@ -730,13 +736,10 @@ window.addEventListener('DOMContentLoaded', () => {
     return html;
   }
 
-  /* Highlight code after Markdown rendering */
   function highlightCode(bubble) {
     if (!window.hljs) return;
-
     bubble.querySelectorAll("pre code").forEach(code => {
       if (code.dataset.highlighted === "yes") return;
-
       try {
         window.hljs.highlightElement(code);
         code.dataset.highlighted = "yes";
@@ -877,8 +880,13 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   let history = [], attachment = null, busy = false, currentChatId = null;
+
+  // CHANGED: validate savedChats is an array before use
   let savedChats = [];
-  try { savedChats = JSON.parse(localStorage.getItem("rashai") || "[]"); } catch { savedChats = []; }
+  try {
+    const raw = JSON.parse(localStorage.getItem("rashai") || "[]");
+    savedChats = Array.isArray(raw) ? raw : [];
+  } catch { savedChats = []; }
 
   async function wakeServer() {
     try {
@@ -935,8 +943,18 @@ window.addEventListener('DOMContentLoaded', () => {
       b.className = "recentitem" + (chat.id === currentChatId ? " active" : "");
       b.textContent = chat.title || "Session";
       b.onclick = () => {
-        saveCurrentChat(); history = chat.messages || []; currentChatId = chat.id;
-        renderMessages(); renderRecent(); closeSidebar();
+        // CHANGED: guard against switching mid-request
+        if (busy) return;
+        saveCurrentChat();
+        history = Array.isArray(chat.messages) ? chat.messages : [];
+        currentChatId = chat.id;
+        // CHANGED: clear stale attachment when switching chats
+        attachment = null;
+        $("file").value = "";
+        updateFileChip();
+        renderMessages();
+        renderRecent();
+        closeSidebar();
       };
       fragment.appendChild(b);
     });
@@ -954,14 +972,27 @@ window.addEventListener('DOMContentLoaded', () => {
     persist(); renderRecent();
   }
 
+  // CHANGED: guard + reset file input
   function newChat() {
-    saveCurrentChat(); history = []; currentChatId = null; attachment = null;
-    updateFileChip(); renderMessages(); renderRecent();
-    $("prompt").value = ""; closeSidebar(); $("prompt").focus();
+    if (busy) return;
+    saveCurrentChat();
+    history = [];
+    currentChatId = null;
+    attachment = null;
+    $("file").value = "";
+    $("prompt").value = "";
+    $("prompt").style.height = "38px";
+    updateFileChip();
+    renderMessages();
+    renderRecent();
+    closeSidebar();
+    $("prompt").focus();
   }
   $("newChat").onclick = newChat;
 
+  // CHANGED: guard
   $("clearChats").onclick = () => {
+    if (busy) return;
     if (!confirm("Clear all saved chat history?")) return;
     savedChats = []; history = []; currentChatId = null;
     persist(); renderMessages(); renderRecent();
@@ -1077,7 +1108,9 @@ window.addEventListener('DOMContentLoaded', () => {
 
   $("attach").onclick = () => $("file").click();
 
+  // CHANGED: guard against attaching mid-request
   $("file").onchange = async e => {
+    if (busy) { e.target.value = ""; return; }
     const f = e.target.files[0];
     if (!f) return;
 
@@ -1119,9 +1152,11 @@ window.addEventListener('DOMContentLoaded', () => {
     await requestAnswer(false);
   }
 
+  // CHANGED: added AbortController timeout, attach-button disable, continue-only-attachment
   async function requestAnswer(isContinue) {
     busy = true;
     $("send").disabled = true;
+    $("attach").disabled = true;
 
     const loading = document.createElement("div");
     loading.className = "typing";
@@ -1130,18 +1165,22 @@ window.addEventListener('DOMContentLoaded', () => {
     $("wrap").appendChild(loading);
     $("msgs").scrollTop = $("msgs").scrollHeight;
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 120000);
+
     try {
       const headers = { "Content-Type": "application/json" };
 
       const response = await fetch(API_URL, {
         method: "POST",
         headers,
+        signal: controller.signal,
         body: JSON.stringify({
           messages: history.filter(m => !m.error).map(m => ({
             role: m.role,
             content: m.content
           })),
-          attachment,
+          attachment: isContinue ? null : attachment,
           mode: STUDY_MODE,
           continue: isContinue
         })
@@ -1172,9 +1211,14 @@ window.addEventListener('DOMContentLoaded', () => {
       saveCurrentChat();
 
     } catch (error) {
-      const message = error instanceof TypeError
-        ? "Could not reach RashAI. The free server may be waking up. Please try again shortly."
-        : "Sorry, something went wrong.\n\n" + error.message;
+      let message;
+      if (error && error.name === "AbortError") {
+        message = "The request timed out after 2 minutes. Please try again.";
+      } else if (error instanceof TypeError) {
+        message = "Could not reach RashAI. The free server may be waking up. Please try again shortly.";
+      } else {
+        message = "Sorry, something went wrong.\n\n" + (error && error.message ? error.message : String(error));
+      }
 
       if (isContinue) {
         const last = history[history.length - 1];
@@ -1186,12 +1230,14 @@ window.addEventListener('DOMContentLoaded', () => {
       renderMessages();
 
     } finally {
+      clearTimeout(timeoutId);
       loading.remove();
       attachment = null;
       $("file").value = "";
       updateFileChip();
       busy = false;
       $("send").disabled = false;
+      $("attach").disabled = false;
       $("prompt").focus();
     }
   }
@@ -1254,27 +1300,32 @@ window.addEventListener('DOMContentLoaded', () => {
     } catch {}
   }
 
+  // CHANGED: only trim trailing filler paragraphs (not middle content)
   function stripAIFiller(text) {
     if (!text) return "";
-    const paras = text.split("\n\n");
-    const filtered = paras.filter(p => {
-      const lower = p.toLowerCase().trim();
-      return !(
-        lower.startsWith("want to dive deeper") ||
-        lower.startsWith("would you like me to") ||
-        lower.startsWith("do you want me to") ||
-        lower.startsWith("let me know") ||
-        lower.startsWith("feel free to") ||
-        lower.startsWith("i hope this helps") ||
-        lower.startsWith("if you have any other questions") ||
-        lower.startsWith("just let me know") ||
-        lower.startsWith("how to run this locally") ||
-        lower.startsWith("how the chat messages") ||
-        lower.startsWith("here are some") ||
-        lower.startsWith("is there anything else")
-      );
-    });
-    return filtered.join("\n\n").trim();
+    const paras = text.split(/\n{2,}/);
+    const fillerStarts = [
+      "want to dive deeper",
+      "would you like me to",
+      "do you want me to",
+      "let me know",
+      "feel free to",
+      "i hope this helps",
+      "if you have any other questions",
+      "just let me know",
+      "how to run this locally",
+      "how the chat messages",
+      "is there anything else"
+    ];
+    while (paras.length > 1) {
+      const last = paras[paras.length - 1].toLowerCase().trim();
+      if (fillerStarts.some(p => last.startsWith(p))) {
+        paras.pop();
+      } else {
+        break;
+      }
+    }
+    return paras.join("\n\n").trim();
   }
 
   async function downloadPDF(question, answer, btn) {
@@ -1458,7 +1509,6 @@ window.addEventListener('DOMContentLoaded', () => {
       if (isIOS()) showIOSHelp();
       return;
     }
-
     installPrompt.prompt();
     await installPrompt.userChoice;
     installPrompt = null;
@@ -1472,7 +1522,6 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 })();
 
-/* Register the service worker for installability and app-shell caching. */
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/service-worker.js").catch(error => {
