@@ -3,11 +3,13 @@
   "name": "rashai",
   "version": "2.1.0",
   "private": true,
+  "type": "module",
   "description": "RashAI - Beginner-Friendly AI Study Companion",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js"
+    "check": "node --check server.js",
+    "icons": "node scripts/generate-icons.js"
   },
   "engines": {
     "node": ">=20.19.0"
