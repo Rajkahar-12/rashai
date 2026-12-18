@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#eaf6ff">
+<meta name="description" content="RashAI is your AI study companion for concepts, exams, coding and revision.">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="RashAI">
 <title>RashAI — Study Companion</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="alternate icon" href="favicon.svg">
@@ -374,6 +380,25 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
   .hello .brand-logo{animation:none}
   .msgrow{animation:none}
 }
+
+/* PWA installation controls */
+.install-btn,.install-home-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));
+  background:color-mix(in srgb,var(--panel) 86%,var(--accent));
+  color:var(--accent);font-weight:700;transition:.18s ease;
+}
+.install-btn{padding:8px 12px;border-radius:999px;font-size:12px;white-space:nowrap}
+.install-home-btn{padding:11px 18px;border-radius:999px;font-size:13px;margin-top:16px;box-shadow:0 6px 18px rgba(47,143,224,.13)}
+.install-btn:hover,.install-home-btn:hover{transform:translateY(-1px);background:var(--panel);box-shadow:0 7px 18px rgba(47,143,224,.16)}
+.install-btn[hidden],.install-home-btn[hidden],.install-help[hidden]{display:none!important}
+.install-help{font-size:12px!important;max-width:360px;margin:10px auto 0!important;color:var(--muted)}
+@media(max-width:520px){
+  .install-btn{padding:8px 10px}
+  .install-label{display:inline}
+  .studybadge{display:none}
+}
+
 </style>
 </head>
 
@@ -418,6 +443,7 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
 <div class="headbrand">Rash<b>AI</b></div>
 <span class="studybadge">Study Mode</span>
 <div class="header-spacer"></div>
+<button class="install-btn" id="installAppBtn" type="button" hidden><span aria-hidden="true">↓</span> <span class="install-label">Install</span></button>
 <div class="statusdot"><i></i> Online</div>
 <div class="menu-wrap">
 <button class="iconbtn" id="topMenuBtn" aria-label="More options" title="More options">⋮</button>
@@ -447,6 +473,8 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
 </div>
 <h1 class="tagline">What are we <span>studying?</span></h1>
 <p>A focused study companion for concepts, exams, code, and revision.</p>
+<button class="install-home-btn" id="installHomeBtn" type="button" hidden><span aria-hidden="true">↓</span> Install RashAI</button>
+<p class="install-help" id="installHelp" hidden></p>
 </div>
 <div id="wrap"></div>
 </section>
@@ -1373,5 +1401,86 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 });
 </script>
+
+<script>
+/* RashAI PWA installation */
+(() => {
+  const topButton = document.getElementById("installAppBtn");
+  const homeButton = document.getElementById("installHomeBtn");
+  const help = document.getElementById("installHelp");
+  if (!topButton || !homeButton) return;
+
+  let installPrompt = null;
+  const buttons = [topButton, homeButton];
+
+  function showButtons(show) {
+    buttons.forEach(button => button.hidden = !show);
+  }
+
+  function isIOS() {
+    return /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  }
+
+  function isStandalone() {
+    return window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
+  }
+
+  function showIOSHelp() {
+    if (help) {
+      help.textContent = "To install: tap Share in Safari, then choose “Add to Home Screen”.";
+      help.hidden = false;
+    }
+    if (typeof alert === "function") {
+      alert("To install RashAI on iPhone:\n\n1. Open this website in Safari.\n2. Tap the Share button.\n3. Choose “Add to Home Screen”.\n4. Tap Add.");
+    }
+  }
+
+  if (isStandalone()) {
+    showButtons(false);
+    return;
+  }
+
+  if (isIOS()) {
+    showButtons(true);
+    buttons.forEach(button => button.addEventListener("click", showIOSHelp));
+  }
+
+  window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    installPrompt = event;
+    showButtons(true);
+  });
+
+  buttons.forEach(button => button.addEventListener("click", async () => {
+    if (!installPrompt) {
+      if (isIOS()) showIOSHelp();
+      return;
+    }
+
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    installPrompt = null;
+    showButtons(false);
+  }));
+
+  window.addEventListener("appinstalled", () => {
+    installPrompt = null;
+    showButtons(false);
+    if (help) help.hidden = true;
+  });
+})();
+
+/* Register the service worker for installability and app-shell caching. */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/service-worker.js").catch(error => {
+      console.error("RashAI service worker registration failed:", error);
+    });
+  });
+}
+</script>
+
 </body>
 </html>

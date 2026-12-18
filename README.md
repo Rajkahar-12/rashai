@@ -51,3 +51,9 @@ Created by **Raj Kahar** as a personal AI chatbot project.
 ---
 
 ⭐ Thanks for checking out RashAI!
+
+## Install RashAI
+
+RashAI is a Progressive Web App (PWA). Open the live website in a supported browser and use **Install RashAI** when the browser offers it. On iPhone, open RashAI in Safari, tap **Share**, then **Add to Home Screen**.
+
+The app shell can be opened after it has been cached, but AI responses and file processing still require an internet connection.

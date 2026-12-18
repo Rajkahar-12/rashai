@@ -2403,6 +2403,10 @@ const STATIC_ROUTES = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
   ["/privacy.html", ["privacy.html", "text/html; charset=utf-8"]],
+  ["/manifest.webmanifest", ["manifest.webmanifest", "application/manifest+json; charset=utf-8"]],
+  ["/service-worker.js", ["service-worker.js", "application/javascript; charset=utf-8"]],
+  ["/icons/icon-192.png", ["icons/icon-192.png", "image/png"]],
+  ["/icons/icon-512.png", ["icons/icon-512.png", "image/png"]],
   ["/logo.png", ["logo.png", "image/png"]]
 ]);
 
