@@ -14,6 +14,8 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="alternate icon" href="favicon.svg">
 
+<!-- Security: inline <style> and <script> tags carry a per-response CSP nonce that server.js fills in. -->
+
 <!-- CHANGED: preconnect for faster CDN loads -->
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="preconnect" href="https://cdnjs.cloudflare.com">
@@ -25,7 +27,7 @@
 <!-- CHANGED: KaTeX stylesheet was missing -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 
-<style>
+<style nonce="__CSP_NONCE__">
 /* =========================================
    OPTIMIZED SELF-HOSTED FONTS
    ========================================= */
@@ -534,7 +536,7 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
 
-<script>
+<script nonce="__CSP_NONCE__">
 window.addEventListener('DOMContentLoaded', () => {
   const API_URL = "/api/chat";
   const HEALTH_URL = "/health";
@@ -1453,7 +1455,7 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 
-<script>
+<script nonce="__CSP_NONCE__">
 /* RashAI PWA installation */
 (() => {
   const topButton = document.getElementById("installAppBtn");
