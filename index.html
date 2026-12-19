@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#eaf6ff">
-<meta name="description" content="RashAI is your AI study companion for concepts, exams, coding and revision.">
+<meta name="description" content="RashAI is your AI study companion for concepts, exams, coding and revision. Founded by Rajkahar, co-founded by Mysha.">
+<meta name="author" content="Rajkahar (founder, backend) and Mysha (co-founder, frontend & concept)">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,8 +20,7 @@
 <!-- HARDENED: SRI integrity hashes should be added to the CDN <script> and <link> tags
      below. Compute them with:
        curl -fsSL <url> | openssl dgst -sha384 -binary | openssl base64 -A
-     and add integrity="sha384-..." crossorigin="anonymous" to each tag.
-     Left without SRI here so this file works exactly as before until you paste real hashes. -->
+     and add integrity="sha384-..." crossorigin="anonymous" to each tag. -->
 
 <!-- CHANGED: preconnect for faster CDN loads -->
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
@@ -120,6 +120,10 @@ button:disabled{cursor:not-allowed}
 .sideaction{display:flex;align-items:center;gap:10px;background:transparent;border:0;border-radius:10px;padding:10px 12px;text-align:left;color:var(--muted);font-size:14px;transition:.14s}
 .sideaction:hover{background:var(--panel2);color:var(--text)}
 .sideaction span{width:16px;text-align:center;color:var(--accent)}
+
+/* HARDENED FOUNDERS: small credit line under the sidebar actions */
+.sidecredit{font-size:10.5px;color:var(--muted);text-align:center;padding:8px 8px 2px;opacity:.75;line-height:1.4}
+.sidecredit b{color:var(--accent);font-weight:600}
 
 main{height:100dvh;display:flex;flex-direction:column;position:relative;z-index:2;min-width:0;min-height:0}
 
@@ -308,6 +312,16 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
 .smallbtn{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font-size:12px;font-weight:600;transition:.14s;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .smallbtn:hover{background:var(--panel3);color:var(--text);border-color:var(--accent)}
 .smallbtn.primary{background:linear-gradient(145deg,var(--accent),var(--accent2));color:#fff;border-color:transparent}
+
+/* HARDENED FOUNDERS: founder card styles used in the About modal */
+.founders{display:grid;gap:10px;margin:10px 0 6px}
+.founder{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:linear-gradient(180deg,var(--panel),var(--panel2))}
+.founder-avatar{flex:0 0 42px;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:16px;color:#fff;background:linear-gradient(145deg,var(--accent),var(--accent2));box-shadow:0 6px 14px rgba(47,143,224,.35)}
+.founder-info{min-width:0}
+.founder-name{font-weight:700;font-size:14.5px;color:var(--text);margin:0 0 2px}
+.founder-role{font-size:12px;font-weight:600;color:var(--accent);text-transform:uppercase;letter-spacing:.06em;margin:0 0 4px}
+.founder-desc{font-size:13px;color:var(--muted);margin:0;line-height:1.55}
+
 .pdf-overlay{position:fixed;inset:0;background:rgba(12,48,80,.5);backdrop-filter:blur(4px);display:grid;place-items:center;z-index:200}
 .pdf-overlay-box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px 28px;box-shadow:var(--shadow);display:flex;align-items:center;gap:14px;max-width:90vw}
 .pdf-spinner{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:spin 1s linear infinite;flex-shrink:0}
@@ -450,7 +464,11 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
 <button class="newchat" id="newChat"><span>＋</span> New study session</button>
 <div class="sectionlabel">Recent sessions</div>
 <div id="recent"></div>
-<div class="sidebottom"><button class="sideaction" id="clearChats"><span>⌫</span> Clear chat history</button></div>
+<div class="sidebottom">
+<button class="sideaction" id="clearChats"><span>⌫</span> Clear chat history</button>
+<!-- HARDENED FOUNDERS: sidebar credit line -->
+<div class="sidecredit">Founded by <b>Rajkahar</b> · Co-founded by <b>Mysha</b></div>
+</div>
 </aside>
 
 <main>
@@ -505,14 +523,36 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
 <div class="hint">RashAI is a study aid — always verify important information.</div>
 </main>
 
+<!-- HARDENED FOUNDERS: About modal updated with Founders section -->
 <div class="modal-overlay" id="modal-about"><div class="modal">
 <div class="modal-head"><h2>About RashAI</h2><button class="close-modal" aria-label="Close dialog">×</button></div>
 <div class="modal-body">
 <p><strong>RashAI</strong> is a premium, focused study companion designed to help students understand complex topics, prepare for exams, debug code, and create revision notes.</p>
+
+<h3>Founders</h3>
+<div class="founders">
+  <div class="founder">
+    <div class="founder-avatar" aria-hidden="true">R</div>
+    <div class="founder-info">
+      <p class="founder-name">Rajkahar</p>
+      <p class="founder-role">Founder</p>
+      <p class="founder-desc">Designed and built the RashAI backend — the AI providers, security, and study-mode logic that power every answer.</p>
+    </div>
+  </div>
+  <div class="founder">
+    <div class="founder-avatar" aria-hidden="true">M</div>
+    <div class="founder-info">
+      <p class="founder-name">Mysha</p>
+      <p class="founder-role">Co-founder</p>
+      <p class="founder-desc">Created the RashAI concept and designed the entire frontend — the interface, layout, and study experience you see here.</p>
+    </div>
+  </div>
+</div>
+
 <h3>Our Mission</h3><p>We believe learning should be frictionless. RashAI strips away the clutter and delivers accurate, tailored educational answers with beautiful formatting, mathematical equations, and downloadable study materials.</p>
 <h3>Features</h3>
-<ul><li>Interactive AI chat for concepts and exam prep.</li><li>Beautiful LaTeX rendering for math and science.</li><li>One-click PDF and TXT exports of answers.</li><li>Project file extraction (ZIP downloads for code).</li><li>Multi-model answers combined into one final response.</li></ul>
-<p style="margin-top:16px;font-size:12px;">&copy; 2026 RashAI. Built for students, by students.</p>
+<ul><li>Interactive AI chat for concepts and exam prep.</li><li>Beautiful LaTeX rendering for math and science.</li><li>One-click PDF and TXT exports of answers.</li><li>Project file extraction (ZIP downloads for code).</li><li>Multi-model answers combined into one final response.</li><li>Beginner-friendly explanations that start from zero.</li><li>Exam-ready, mark-aware answers for board and competitive exams.</li></ul>
+<p style="margin-top:16px;font-size:12px;">&copy; 2026 RashAI. Founded by <strong>Rajkahar</strong>, co-founded by <strong>Mysha</strong>. Built for students, by students.</p>
 </div></div></div>
 
 <div class="modal-overlay" id="modal-terms"><div class="modal">
@@ -523,6 +563,7 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
 <h3>3. User Conduct</h3><p>You agree not to upload harmful, illegal, or copyrighted material that you do not have the right to use. Abuse of the AI (e.g., attempting to bypass safety filters) is strictly prohibited.</p>
 <h3>4. Limitation of Liability</h3><p>RashAI and its creators are not liable for any academic misconduct, failed exams, or damages resulting from the use of this service. All answers should be treated as a starting point for your own research.</p>
 <h3>5. Service Availability</h3><p>This is a free service. We do not guarantee 100% uptime, and the server may go to sleep during inactivity. We reserve the right to modify or discontinue the service at any time.</p>
+<h3>6. Ownership</h3><p>RashAI was founded by Rajkahar (backend) and co-founded by Mysha (frontend and concept). All rights reserved.</p>
 </div></div></div>
 
 <div class="modal-overlay" id="modal-privacy"><div class="modal">
@@ -532,7 +573,7 @@ body.empty .hint{position:absolute;bottom:10px;left:0;right:0;padding:0}
 <h3>2. How We Use Your Data</h3><p>Your messages and attached files are sent to our secure backend (and the underlying AI providers) solely to generate a response. We do not sell your data to third parties.</p>
 <h3>3. Data Retention</h3><p>Chats are saved on your device, not on our servers. You can delete all chat history at any time using the "Clear chat history" button in the sidebar.</p>
 <h3>4. Cookies & Tracking</h3><p>We do not use tracking cookies or third-party analytics scripts. Your chat history is stored on your device.</p>
-<h3>5. Contact</h3><p>If you have questions about this policy, please contact the developer of this project.</p>
+<h3>5. Contact</h3><p>If you have questions about this policy, please contact the developers of this project.</p>
 </div></div></div>
 
 <script defer src="https://cdn.jsdelivr.net/npm/marked@12.0.2/lib/marked.umd.js"></script>
@@ -579,10 +620,6 @@ window.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // HARDENED: DOMPurify hook now also enforces an href scheme allowlist.
-  // Any anchor whose href does not start with http(s):, mailto:, tel:, # or /
-  // has its href removed entirely. DOMPurify already strips javascript:/data:
-  // by default; this is an extra layer that also catches obfuscated values.
   if (window.DOMPurify) {
     const SAFE_HREF = /^(?:https?:|mailto:|tel:|#|\/(?!\/))/i;
     DOMPurify.addHook("afterSanitizeAttributes", node => {
@@ -600,11 +637,6 @@ window.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // HARDENED: forbid a few more attributes that have no business appearing in
-  // rendered markdown, and explicitly forbid media tags (defence in depth —
-  // the marked renderer already escapes raw HTML, so these should never
-  // appear, but keeping them forbidden means a future renderer change cannot
-  // silently re-enable them).
   const PURIFY_CONFIG = {
     FORBID_TAGS: ["style","form","input","button","textarea","select","option",
                   "iframe","object","embed","link","meta","base","img","svg","math",
@@ -906,7 +938,6 @@ window.addEventListener('DOMContentLoaded', () => {
 
   let history = [], attachment = null, busy = false, currentChatId = null;
 
-  // CHANGED: validate savedChats is an array before use
   let savedChats = [];
   try {
     const raw = JSON.parse(localStorage.getItem("rashai") || "[]");
@@ -958,8 +989,6 @@ window.addEventListener('DOMContentLoaded', () => {
   function closeSidebar() { $("side").classList.remove("open"); $("overlay").classList.remove("show"); }
   $("menu").onclick = openSidebar; $("closeSide").onclick = closeSidebar; $("overlay").onclick = closeSidebar;
 
-  // HARDENED: localStorage writes wrapped in try/catch (already) — also
-  // silently drop writes when quota is exceeded instead of throwing.
   function persist() { try { localStorage.setItem("rashai", JSON.stringify(savedChats)); } catch (e) {} }
 
   function renderRecent() {
@@ -970,12 +999,10 @@ window.addEventListener('DOMContentLoaded', () => {
       b.className = "recentitem" + (chat.id === currentChatId ? " active" : "");
       b.textContent = chat.title || "Session";
       b.onclick = () => {
-        // CHANGED: guard against switching mid-request
         if (busy) return;
         saveCurrentChat();
         history = Array.isArray(chat.messages) ? chat.messages : [];
         currentChatId = chat.id;
-        // CHANGED: clear stale attachment when switching chats
         attachment = null;
         $("file").value = "";
         updateFileChip();
@@ -999,7 +1026,6 @@ window.addEventListener('DOMContentLoaded', () => {
     persist(); renderRecent();
   }
 
-  // CHANGED: guard + reset file input
   function newChat() {
     if (busy) return;
     saveCurrentChat();
@@ -1017,7 +1043,6 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   $("newChat").onclick = newChat;
 
-  // CHANGED: guard
   $("clearChats").onclick = () => {
     if (busy) return;
     if (!confirm("Clear all saved chat history?")) return;
@@ -1135,7 +1160,6 @@ window.addEventListener('DOMContentLoaded', () => {
 
   $("attach").onclick = () => $("file").click();
 
-  // CHANGED: guard against attaching mid-request
   $("file").onchange = async e => {
     if (busy) { e.target.value = ""; return; }
     const f = e.target.files[0];
@@ -1179,7 +1203,6 @@ window.addEventListener('DOMContentLoaded', () => {
     await requestAnswer(false);
   }
 
-  // CHANGED: added AbortController timeout, attach-button disable, continue-only-attachment
   async function requestAnswer(isContinue) {
     busy = true;
     $("send").disabled = true;
@@ -1327,7 +1350,6 @@ window.addEventListener('DOMContentLoaded', () => {
     } catch {}
   }
 
-  // CHANGED: only trim trailing filler paragraphs (not middle content)
   function stripAIFiller(text) {
     if (!text) return "";
     const paras = text.split(/\n{2,}/);
