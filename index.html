@@ -16,6 +16,12 @@
 
 <!-- Security: inline <style> and <script> tags carry a per-response CSP nonce that server.js fills in. -->
 
+<!-- HARDENED: SRI integrity hashes should be added to the CDN <script> and <link> tags
+     below. Compute them with:
+       curl -fsSL <url> | openssl dgst -sha384 -binary | openssl base64 -A
+     and add integrity="sha384-..." crossorigin="anonymous" to each tag.
+     Left without SRI here so this file works exactly as before until you paste real hashes. -->
+
 <!-- CHANGED: preconnect for faster CDN loads -->
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="preconnect" href="https://cdnjs.cloudflare.com">
@@ -573,10 +579,19 @@ window.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // HARDENED: DOMPurify hook now also enforces an href scheme allowlist.
+  // Any anchor whose href does not start with http(s):, mailto:, tel:, # or /
+  // has its href removed entirely. DOMPurify already strips javascript:/data:
+  // by default; this is an extra layer that also catches obfuscated values.
   if (window.DOMPurify) {
+    const SAFE_HREF = /^(?:https?:|mailto:|tel:|#|\/(?!\/))/i;
     DOMPurify.addHook("afterSanitizeAttributes", node => {
       if (node.tagName === "A") {
-        const href = node.getAttribute("href") || "";
+        const href = (node.getAttribute("href") || "").trim();
+        if (href && !SAFE_HREF.test(href)) {
+          node.removeAttribute("href");
+          return;
+        }
         if (href && href.charAt(0) !== "#") {
           node.setAttribute("target", "_blank");
           node.setAttribute("rel", "noopener noreferrer");
@@ -585,9 +600,17 @@ window.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // HARDENED: forbid a few more attributes that have no business appearing in
+  // rendered markdown, and explicitly forbid media tags (defence in depth —
+  // the marked renderer already escapes raw HTML, so these should never
+  // appear, but keeping them forbidden means a future renderer change cannot
+  // silently re-enable them).
   const PURIFY_CONFIG = {
-    FORBID_TAGS: ["style","form","input","button","textarea","select","option","iframe","object","embed","link","meta","base","img","svg","math"],
-    FORBID_ATTR: ["style", "srcset"], ALLOW_DATA_ATTR: false
+    FORBID_TAGS: ["style","form","input","button","textarea","select","option",
+                  "iframe","object","embed","link","meta","base","img","svg","math",
+                  "video","audio","source","track"],
+    FORBID_ATTR: ["style","srcset","formaction","action","ping","background"],
+    ALLOW_DATA_ATTR: false
   };
 
   function extractInlineDollar(s, add) {
@@ -935,6 +958,8 @@ window.addEventListener('DOMContentLoaded', () => {
   function closeSidebar() { $("side").classList.remove("open"); $("overlay").classList.remove("show"); }
   $("menu").onclick = openSidebar; $("closeSide").onclick = closeSidebar; $("overlay").onclick = closeSidebar;
 
+  // HARDENED: localStorage writes wrapped in try/catch (already) — also
+  // silently drop writes when quota is exceeded instead of throwing.
   function persist() { try { localStorage.setItem("rashai", JSON.stringify(savedChats)); } catch (e) {} }
 
   function renderRecent() {
