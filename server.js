@@ -188,12 +188,12 @@ function setSecurityHeaders(res) {
 function buildCSP(nonce) {
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com`,
+    `script-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://www.googletagmanager.com`,
     `style-src 'self' 'nonce-${nonce}' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com`,
     "style-src-attr 'unsafe-inline'",
     "font-src 'self' https://cdn.jsdelivr.net https://fonts.gstatic.com data:",
-    "img-src 'self' data: blob:",
-    "connect-src 'self'",
+    "img-src 'self' data: blob: https://www.google-analytics.com",
+    "connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com",
     "worker-src 'self'",
     "manifest-src 'self'",
     "object-src 'none'",
